@@ -1,0 +1,1991 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>大模型推理与跨实例算力调度</title>
+<style>
+  :root{
+    /* ——— 黑白简约基底 ——— */
+    --paper:#ffffff; --ink:#1d1d1f; --muted:#5f5f63; --faint:#9a9aa0;
+    --line:#e6e6e8; --card:#ffffff; --shadow:rgba(20,20,22,.05);
+    --bg-soft:#fafafa; --bg-soft2:#f3f3f4; --bg-soft3:#ededee; --bg-soft4:#e3e3e5;
+    /* ——— 功能性强调色（信息编码用，克制）——— */
+    --r1:#1f9e77; --r1b:#e8f5f0; --r1d:#0f6e56;
+    --r2:#b97d1c; --r2b:#f7efdf; --r2d:#7d4d0d;
+    --r3:#cf5a33; --r3b:#f7ece7; --r3d:#933c1d;
+    --r4:#3f7fc9; --r4b:#eaf1fa; --r4d:#1f5896;
+    --serif:Georgia,"Songti SC","STSong","Noto Serif CJK SC",serif;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    --mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html{scroll-behavior:smooth;}
+  body{background:var(--paper);color:var(--ink);font-family:var(--sans);
+    line-height:1.75;-webkit-font-smoothing:antialiased;font-size:16.5px;}
+
+  /* ——————— 整体排版骨架 ——————— */
+  .page{width:100%;max-width:none;margin:0 auto;padding:40px clamp(20px,3vw,56px) 120px;
+    display:grid;grid-template-columns:1fr;gap:0;}
+  .hero{width:100%;max-width:720px;margin:0 auto 14px;border-bottom:1px solid var(--line);padding-bottom:26px;}
+  .kicker{font-family:var(--mono);font-size:12px;letter-spacing:1.5px;text-transform:uppercase;
+    color:var(--faint);margin-bottom:14px;}
+  .hero h1{font-family:var(--serif);font-weight:400;font-size:34px;line-height:1.25;letter-spacing:-.4px;}
+  .hero .dek{font-size:16px;color:var(--muted);margin-top:14px;max-width:760px;}
+  .hero .meta{font-family:var(--mono);font-size:12.5px;color:var(--faint);margin-top:18px;
+    display:flex;gap:18px;flex-wrap:wrap;}
+  .hero .meta b{color:var(--muted);font-weight:600;}
+
+  /* 主体同层布局：正文居中，右侧目录贴页面右侧 */
+  .layout{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;margin-top:30px;}
+  @media(max-width:1320px){.toc-rail{display:none;}}
+  article{grid-column:1;grid-row:1;justify-self:center;width:100%;min-width:0;max-width:720px;}
+
+  /* 右侧 sticky 目录 */
+  .toc-rail{grid-column:1;grid-row:1;position:sticky;top:28px;justify-self:end;align-self:start;width:232px;
+    max-height:calc(100vh - 56px);overflow:auto;font-size:13px;}
+  .toc-rail .tl{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;
+    color:var(--faint);margin-bottom:12px;}
+  .toc-rail a{display:block;color:var(--muted);text-decoration:none;padding:3px 0 3px 12px;
+    border-left:2px solid var(--line);line-height:1.4;transition:.15s;}
+  .toc-rail a:hover{color:var(--ink);border-color:var(--faint);}
+  .toc-rail a.sub{padding-left:24px;font-size:12px;color:var(--faint);}
+  .toc-rail a.part{font-weight:600;color:var(--ink);margin-top:10px;}
+
+  /* 顶部完整目录卡 */
+  .toc-card{width:100%;max-width:720px;border:1px solid var(--line);border-radius:12px;padding:24px 28px;margin:28px auto 40px;
+    background:var(--bg-soft);}
+  .toc-card h2{font-family:var(--serif);font-weight:400;font-size:18px;margin-bottom:14px;}
+  .toc-card ol{list-style:none;counter-reset:p;}
+  .toc-card > ol > li{counter-increment:p;margin-bottom:14px;}
+  .toc-card > ol > li > a{font-weight:600;font-size:15.5px;color:var(--ink);text-decoration:none;}
+  .toc-card > ol > li > a::before{content:counter(p) " · ";font-family:var(--mono);color:var(--faint);font-weight:400;}
+  .toc-card ul{list-style:none;margin:7px 0 0 22px;}
+  .toc-card ul li{margin:4px 0;}
+  .toc-card ul a{color:var(--muted);text-decoration:none;font-size:13.8px;}
+  .toc-card a:hover{color:var(--r4d);text-decoration:underline;}
+  .toc-card .tag{font-family:var(--mono);font-size:10.5px;border:1px solid var(--line);border-radius:4px;
+    padding:1px 6px;color:var(--faint);margin-left:7px;vertical-align:1px;}
+
+  /* 正文排版 */
+  article h2{font-family:var(--serif);font-weight:400;font-size:25px;letter-spacing:-.2px;
+    margin:56px 0 6px;padding-top:18px;line-height:1.3;}
+  article h2 .secn{font-family:var(--mono);font-size:14px;color:var(--faint);margin-right:10px;}
+  article h3{font-family:var(--serif);font-weight:400;font-size:19.5px;margin:38px 0 4px;color:var(--ink);}
+  article .lead{font-size:16px;color:var(--muted);margin:8px 0 0;}
+  article p{margin:16px 0;}
+  article p.first{margin-top:14px;}
+  article a.ref{color:var(--r4d);text-decoration:none;border-bottom:1px solid rgba(63,127,201,.3);}
+  article a.ref:hover{border-color:var(--r4d);}
+  article strong{font-weight:650;}
+  article em{font-style:normal;background:linear-gradient(transparent 62%,#f0ead5 62%);padding:0 1px;}
+  code{font-family:var(--mono);font-size:.86em;background:var(--bg-soft2);border-radius:4px;padding:1px 5px;}
+  .partline{border:none;border-top:1px solid var(--ink);margin:64px 0 0;opacity:.85;}
+  .partlabel{font-family:var(--mono);font-size:12px;letter-spacing:2px;text-transform:uppercase;
+    color:var(--faint);margin-top:18px;}
+
+  /* 关键要点 / 提示框 */
+  .callout{border-left:3px solid var(--ink);background:var(--bg-soft);padding:14px 20px;margin:22px 0;
+    font-size:15px;color:var(--muted);border-radius:0 8px 8px 0;}
+  .callout b{color:var(--ink);}
+  .keyq{border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:22px 0;background:var(--card);}
+  .keyq .h{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;
+    color:var(--r4d);margin-bottom:8px;}
+  .keyq ul{margin:0 0 0 18px;}
+  .keyq li{margin:5px 0;font-size:14.5px;color:var(--muted);}
+  .summary-table{width:100%;border-collapse:separate;border-spacing:0;margin:18px 0 20px;
+    border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card);font-size:14.5px;}
+  .summary-table th,.summary-table td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top;}
+  .summary-table th{font-family:var(--mono);font-size:11.5px;letter-spacing:.4px;text-align:left;color:var(--faint);
+    background:var(--bg-soft);font-weight:600;}
+  .summary-table tr:last-child td{border-bottom:none;}
+  .summary-table td:first-child{font-weight:650;color:var(--ink);white-space:nowrap;}
+  .summary-table td{color:var(--muted);line-height:1.6;}
+  .summary-table b{color:var(--ink);}
+
+  /* 文献条目 */
+  .lit{margin:18px 0;display:flex;flex-direction:column;gap:12px;}
+  .lit .item{border:1px solid var(--line);border-radius:9px;padding:12px 16px;background:var(--card);
+    transition:.15s;}
+  .lit .item:hover{border-color:var(--faint);box-shadow:0 2px 10px var(--shadow);}
+  .lit .item .t{font-size:14.5px;font-weight:600;}
+  .lit .item .t a{color:var(--ink);text-decoration:none;}
+  .lit .item .t a:hover{color:var(--r4d);}
+  .lit .item .v{font-family:var(--mono);font-size:11.5px;color:var(--faint);margin-left:8px;font-weight:400;}
+  .lit .item .d{font-size:13.5px;color:var(--muted);margin-top:4px;}
+  .skeleton{border:1px dashed var(--line);border-radius:10px;padding:6px 20px 18px;margin:20px 0;
+    background:repeating-linear-gradient(135deg,transparent,transparent 12px,rgba(0,0,0,.012) 12px,rgba(0,0,0,.012) 24px);}
+  .skeleton > .sklabel{display:inline-block;font-family:var(--mono);font-size:10.5px;letter-spacing:1px;
+    text-transform:uppercase;color:var(--faint);background:var(--card);border:1px solid var(--line);
+    border-radius:5px;padding:2px 9px;margin:14px 0 2px;}
+
+  /* ——————— 交互组件外壳（figure）——————— */
+  figure.demo{margin:30px 0;border:1px solid var(--line);border-radius:14px;background:var(--bg-soft);
+    padding:22px;box-shadow:0 2px 14px var(--shadow);}
+  figure.demo > figcaption{font-family:var(--mono);font-size:11.5px;letter-spacing:.5px;color:var(--faint);
+    text-transform:uppercase;margin-bottom:16px;display:flex;align-items:center;gap:8px;}
+  figure.demo > figcaption::before{content:"◆";color:var(--r4);font-size:10px;}
+  /* 让组件比正文更宽一点（负边距），在桌面端有呼吸感 */
+  @media(min-width:921px){figure.demo{margin-left:-90px;margin-right:-90px;}}
+  @media(min-width:921px) and (max-width:1100px){figure.demo{margin-left:-40px;margin-right:-40px;}}
+
+/* ============================================================
+   以下为三幕交互组件样式（沿用原 Demo 逻辑，配色已并入黑白基底）
+   ============================================================ */
+  .ledger{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px;}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;
+    padding:14px 16px;box-shadow:0 1px 0 var(--shadow);}
+  .stat .k{font-size:12px;color:var(--muted);letter-spacing:.2px;margin-bottom:6px;
+    display:flex;align-items:center;gap:6px;}
+  .stat .k .dot{width:7px;height:7px;border-radius:50%;background:var(--faint);}
+  .stat .v{font-family:var(--mono);font-size:26px;font-weight:600;line-height:1;transition:color .4s;}
+  .stat .v small{font-size:14px;font-weight:500;color:var(--muted);margin-left:3px;}
+  .stat.util .v{color:var(--r1);}
+  .stat.waste .v{color:var(--r2);}
+  .stat.idle .v{color:var(--r2);}
+  @media(max-width:680px){.ledger{grid-template-columns:repeat(2,1fr);}}
+
+  .main{display:grid;grid-template-columns:1fr 300px;gap:22px;align-items:start;}
+  @media(max-width:860px){.main{grid-template-columns:1fr;}}
+
+  .poolcard{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:18px 20px;box-shadow:0 2px 8px var(--shadow);}
+  .poolhead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px;gap:10px;flex-wrap:wrap;}
+  .poolhead h2{font-family:var(--serif);font-weight:400;font-size:17px;margin:0;padding:0;}
+  .poolhead .cap{font-family:var(--mono);font-size:11.5px;color:var(--faint);}
+  .poolsub{font-size:12px;color:var(--muted);margin-bottom:16px;}
+
+  /* ACT 1 */
+  .hw{position:relative;display:grid;grid-template-columns:1.15fr 64px 0.8fr 64px 1.15fr;
+    align-items:center;gap:0;margin:6px 0 4px;}
+  @media(max-width:760px){.hw{grid-template-columns:1fr;gap:14px;}.hw .bus{display:none;}}
+  .unit{border:1.5px solid var(--line);border-radius:10px;background:var(--bg-soft);padding:14px 12px;
+    text-align:center;min-height:148px;display:flex;flex-direction:column;justify-content:center;}
+  .unit.hbm{border-color:var(--r4);background:var(--r4b);}
+  .unit.sram{border-color:var(--r3);background:var(--r3b);}
+  .unit.alu{border-color:var(--r1);background:var(--r1b);}
+  .unit .uname{font-family:var(--serif);font-size:16px;margin-bottom:3px;}
+  .unit .uspec{font-family:var(--mono);font-size:11px;color:var(--muted);line-height:1.5;}
+  .unit .utag{font-family:var(--mono);font-size:10px;color:#fff;border-radius:4px;
+    padding:1px 7px;display:inline-block;margin-bottom:7px;}
+  .unit.hbm .utag{background:var(--r4d);}
+  .unit.sram .utag{background:var(--r3d);}
+  .unit.alu .utag{background:var(--r1d);}
+  .wtiles{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;margin-top:9px;}
+  .wtile{aspect-ratio:1;border-radius:2px;background:var(--r4);opacity:.85;transition:.3s;}
+  .wtile.gone{opacity:.12;}
+  .hw.prefill .wtiles{grid-template-columns:repeat(6,1fr);}
+  .hw.prefill .wtile{height:10px;aspect-ratio:auto;border-radius:5px;background:var(--r4b);border:1px solid rgba(63,127,201,.25);}
+  .hw.prefill .wtile.gone{opacity:1;background:var(--r1);border-color:var(--r1);}
+  .sramfill{height:10px;border-radius:5px;background:var(--bg-soft3);margin-top:10px;overflow:hidden;}
+  .sramfill > i{display:block;height:100%;width:0;background:var(--r3);transition:width .16s linear;}
+  .alugrid{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;margin-top:9px;}
+  .core{aspect-ratio:1;border-radius:2px;background:#d8e8e1;transition:background .08s,box-shadow .08s;}
+  .core.fire{background:var(--r1);box-shadow:0 0 4px var(--r1);}
+  .core.idle{background:var(--bg-soft4);}
+  .promptgrid{display:grid;grid-template-columns:repeat(16,1fr);gap:3px;margin:10px auto 0;
+    width:86%;opacity:.25;transition:opacity .2s;}
+  .promptgrid.active{opacity:1;}
+  .ptok{height:8px;border-radius:3px;background:var(--bg-soft4);transition:background .16s,box-shadow .16s,transform .16s;}
+  .ptok.on{background:var(--r1);box-shadow:0 0 4px rgba(31,158,119,.35);}
+  .ptok.wave{animation:prefillPulse .46s ease-in-out infinite alternate;}
+  @keyframes prefillPulse{from{transform:translateY(0);opacity:.65;}to{transform:translateY(-2px);opacity:1;}}
+  .kvgrid{display:none;grid-template-columns:repeat(8,1fr);gap:3px;margin-top:9px;}
+  .kvcell{height:10px;border-radius:3px;background:#dbe8e0;transition:background .2s,box-shadow .2s;}
+  .kvcell.on{background:var(--r1);box-shadow:0 0 4px rgba(31,158,119,.35);}
+  .hw.prefill .alugrid,.hw.prefill .promptgrid{display:none;}
+  .hw.prefill .kvgrid{display:grid;}
+  .bus{position:relative;height:148px;}
+  .busline{position:absolute;top:50%;left:6px;right:6px;height:2px;background:var(--line);}
+  .busline.back{top:calc(50% + 16px);height:1.5px;border-top:1.5px dashed var(--faint);background:transparent;}
+  .busline::after{content:'';position:absolute;right:-1px;top:-4px;border-left:7px solid var(--line);
+    border-top:5px solid transparent;border-bottom:5px solid transparent;}
+  .buslabel{position:absolute;top:calc(50% - 22px);left:0;right:0;text-align:center;
+    font-family:var(--mono);font-size:9.5px;color:var(--faint);}
+  .packet{position:absolute;top:calc(50% - 7px);left:4px;width:14px;height:14px;border-radius:3px;
+    background:var(--r4);box-shadow:0 0 6px rgba(63,127,201,.6);opacity:0;}
+  .packet.go{opacity:1;left:calc(100% - 18px);transition:left .5s linear,opacity .1s;}
+  .packet.back{background:var(--r1);box-shadow:0 0 6px rgba(31,158,119,.6);top:calc(50% + 9px);}
+  .packet.back.go{left:4px;transition:left .18s linear;}
+  .phaserow{display:flex;align-items:center;gap:10px;margin-top:8px;font-family:var(--mono);
+    font-size:12px;color:var(--muted);justify-content:center;flex-wrap:wrap;}
+  .phasebadge{border-radius:5px;padding:2px 10px;font-weight:600;}
+  .phasebadge.load{background:var(--r4b);color:var(--r4d);}
+  .phasebadge.compute{background:var(--r1b);color:var(--r1d);}
+  .phasebadge.idle{background:var(--r2b);color:var(--r2d);}
+  .timeline{margin-top:16px;}
+  .timeline .tlh{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-bottom:5px;}
+  .tltrack{height:26px;border-radius:6px;background:var(--bg-soft3);overflow:hidden;display:flex;}
+  .tltrack .seg{height:100%;}
+  .tltrack .seg.load{background:repeating-linear-gradient(90deg,#cdddee,#cdddee 5px,#dae6f2 5px,#dae6f2 10px);}
+  .tltrack .seg.compute{background:var(--r1);}
+  .tltrack .seg.kv{background:var(--r4);}
+  .tlnote{font-size:11.5px;color:var(--muted);margin-top:6px;}
+  .tlnote b{color:var(--r1d);}
+  .ffnnote{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
+  .chip{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-radius:6px;
+    padding:3px 9px;color:var(--muted);background:var(--bg-soft);}
+  .chip b{color:var(--ink);}
+
+  /* ACT 2 */
+  .sliderbox{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:18px 22px;box-shadow:0 2px 8px var(--shadow);margin-bottom:20px;}
+  .sliderbox h2{font-family:var(--serif);font-weight:400;font-size:17px;margin-bottom:4px;padding:0;}
+  .sliderbox .sub{font-size:12px;color:var(--muted);margin-bottom:16px;}
+  .bigstats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px;}
+  .bigstat{text-align:center;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--bg-soft);}
+  .bigstat .bk{font-size:11.5px;color:var(--muted);margin-bottom:6px;}
+  .bigstat .bv{font-family:var(--mono);font-size:24px;font-weight:600;}
+  .bigstat.u .bv{color:var(--r1);}
+  .bigstat.m .bv{color:var(--r4d);}
+  .bigstat.t .bv{color:var(--r3d);}
+  .twocol{display:grid;grid-template-columns:1fr 1fr;gap:18px;}
+  @media(max-width:760px){.twocol{grid-template-columns:1fr;}.bigstats{grid-template-columns:1fr;}}
+  .colcard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;}
+  .colcard.bad{border-top:3px solid var(--r2);}
+  .colcard.good{border-top:3px solid var(--r1);}
+  .colcard h3{font-family:var(--serif);font-weight:400;font-size:16px;margin:0 0 2px;}
+  .colcard .csub{font-size:11.5px;color:var(--muted);margin-bottom:14px;min-height:32px;}
+  .slots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;}
+  .slot2{aspect-ratio:1.3;border-radius:7px;border:1.5px solid var(--line);background:var(--bg-soft2);
+    display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:11px;
+    color:#fff;font-weight:700;transition:background .3s,opacity .3s;}
+  .slot2.active{border-color:transparent;}
+  .slot2.done{background:var(--bg-soft4)!important;color:var(--faint);border-color:var(--line);}
+  .colstat{display:flex;justify-content:space-between;margin-top:14px;font-size:12px;color:var(--muted);}
+  .colstat b{font-family:var(--mono);font-size:15px;color:var(--ink);}
+  .ubar{height:8px;border-radius:4px;background:var(--bg-soft3);overflow:hidden;margin-top:8px;}
+  .ubar > i{display:block;height:100%;transition:width .4s;}
+  .colcard.bad .ubar > i{background:var(--r2);}
+  .colcard.good .ubar > i{background:var(--r1);}
+
+  /* ACT 3 */
+  .grid{display:grid;grid-template-columns:repeat(8,1fr);gap:7px;}
+  .block{aspect-ratio:1;border-radius:7px;border:1.5px solid var(--line);
+    background:var(--bg-soft2);display:grid;grid-template-columns:repeat(4,1fr);
+    grid-template-rows:repeat(4,1fr);gap:2px;padding:5px;position:relative;
+    transition:border-color .45s,background .45s,transform .45s,box-shadow .45s;}
+  .block .slot{border-radius:2px;background:var(--bg-soft4);transition:background .45s;}
+  .block.owned{background:var(--bk);border-color:var(--bd);}
+  .block.owned .slot.on{background:var(--bd);}
+  .block.owned .slot.off{background:rgba(0,0,0,.06);}
+  .block .tag{position:absolute;top:3px;right:5px;font-family:var(--mono);font-size:9px;
+    font-weight:600;color:var(--bd);opacity:.85;}
+  .block.fresh{transform:scale(1.06);box-shadow:0 0 0 3px var(--frsh);}
+  .block.freeing{animation:flash .6s ease;}
+  @keyframes flash{0%,100%{background:var(--bg-soft2);}40%{background:#fbe3dd;}}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:16px;font-size:11.5px;color:var(--muted);}
+  .legend span{display:inline-flex;align-items:center;gap:5px;}
+  .legend i{width:11px;height:11px;border-radius:3px;display:inline-block;}
+  .poolview{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;}
+  .vbtn{font-family:var(--sans);font-size:11.5px;border:none;background:var(--card);
+    color:var(--muted);padding:5px 11px;cursor:pointer;transition:.2s;}
+  .vbtn:not(:last-child){border-right:1px solid var(--line);}
+  .vbtn.active{background:var(--ink);color:var(--paper);}
+  .realgrid{display:grid;grid-template-columns:repeat(64,1fr);gap:1px;margin-top:10px;
+    background:var(--bg-soft3);padding:5px;border-radius:8px;}
+  .rcell{width:100%;aspect-ratio:1;background:var(--bg-soft4);border-radius:1px;}
+  .rcell.used{background:var(--r1);}
+  .rcell.hog{background:var(--r3);}
+  .realcap{font-size:12.5px;color:var(--muted);margin-top:12px;line-height:1.6;}
+  .realcap b{font-family:var(--mono);color:var(--r3d);}
+  .realpresets{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
+  .pbtn{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-radius:6px;
+    background:var(--bg-soft);color:var(--muted);padding:4px 10px;cursor:pointer;transition:.2s;}
+  .pbtn:hover{border-color:var(--faint);}
+  .pbtn.active{background:var(--ink);color:var(--paper);border-color:var(--ink);}
+  .side{display:flex;flex-direction:column;gap:16px;}
+  .reqcard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;}
+  .reqcard h3{font-size:12px;color:var(--muted);letter-spacing:.3px;margin:0 0 10px;text-transform:uppercase;}
+  .req{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px;
+    transition:opacity .4s,border-color .4s;}
+  .req:last-child{margin-bottom:0;}
+  .req.idle{opacity:.4;}
+  .req .top{display:flex;align-items:center;gap:7px;margin-bottom:3px;}
+  .req .badge{font-family:var(--mono);font-size:11px;font-weight:700;color:#fff;border-radius:4px;padding:1px 6px;}
+  .req .state{margin-left:auto;font-size:11px;font-family:var(--mono);color:var(--muted);}
+  .req .prompt{font-size:12px;color:var(--ink);line-height:1.4;}
+  .req .meta{font-size:10.5px;color:var(--faint);font-family:var(--mono);margin-top:3px;}
+  .blocktable{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:14px 16px;display:none;}
+  .blocktable.show{display:block;}
+  .blocktable h3{font-size:12px;color:var(--muted);letter-spacing:.3px;margin:0 0 8px;text-transform:uppercase;}
+  .btrow{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:12px;margin-bottom:5px;}
+  .btrow .lg{color:var(--r1d);background:var(--r1b);border-radius:4px;padding:1px 7px;min-width:38px;text-align:center;}
+  .btrow .ar{color:var(--faint);}
+  .btrow .ph{color:var(--ink);font-weight:600;}
+  .blocktable .note{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5;}
+  .compare{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:16px 18px;margin-top:18px;display:none;}
+  .compare.show{display:block;}
+  .compare h3{font-family:var(--serif);font-weight:400;font-size:16px;margin:0 0 14px;}
+  .bar{margin-bottom:14px;}
+  .bar .lab{display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:5px;}
+  .bar .lab b{font-family:var(--mono);}
+  .bar .track{height:22px;background:var(--bg-soft3);border-radius:6px;overflow:hidden;}
+  .bar .fill{height:100%;border-radius:6px;transition:width 1s cubic-bezier(.4,0,.2,1);}
+  .bar.bad .fill{background:var(--r2);}
+  .bar.good .fill{background:var(--r1);}
+  .minicompare{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:8px 0 16px;}
+  @media(max-width:680px){.minicompare{grid-template-columns:1fr;}}
+  .mini h4{font-size:12px;color:var(--muted);margin-bottom:8px;font-weight:600;}
+  .minigrid{display:grid;grid-template-columns:repeat(12,1fr);gap:3px;}
+  .mcell{aspect-ratio:1;border-radius:2px;background:var(--bg-soft3);transition:background .4s;}
+  .mcell.used{background:var(--r1);}
+  .mcell.reserved{background:var(--r2b);border:1px solid var(--r2);}
+  .mini .mnote{font-size:10.5px;color:var(--faint);margin-top:7px;font-family:var(--mono);}
+  .narrate{background:var(--ink);color:#f3efe6;border-radius:12px;padding:18px 22px;
+    margin-top:22px;display:flex;gap:18px;align-items:flex-start;}
+  .narrate .num{font-family:var(--serif);font-size:34px;line-height:1;color:#c9b98f;min-width:46px;}
+  .narrate .body h2{font-family:var(--serif);font-weight:400;font-size:19px;margin:0 0 6px;padding:0;color:#f3efe6;}
+  .narrate .body p{font-size:14.5px;color:#d8d2c4;margin:0;}
+  .narrate .body .tech{font-family:var(--mono);font-size:12.5px;color:#9fe1cb;
+    margin-top:9px;padding-top:9px;border-top:1px solid rgba(255,255,255,.12);}
+  .controls{display:flex;align-items:center;gap:16px;margin-top:18px;justify-content:center;flex-wrap:wrap;}
+  .btn{font-family:var(--sans);font-size:14px;border:1.5px solid var(--ink);background:var(--ink);
+    color:var(--paper);border-radius:8px;padding:9px 22px;cursor:pointer;transition:.2s;}
+  .btn:hover{background:#000;}
+  .btn.ghost{background:transparent;color:var(--ink);}
+  .btn.ghost:hover{background:var(--ink);color:var(--paper);}
+  .btn:disabled{opacity:.3;cursor:default;}
+  .dots{display:flex;gap:7px;}
+  .dots .d{width:8px;height:8px;border-radius:50%;background:var(--line);cursor:pointer;transition:.2s;}
+  .dots .d.active{background:var(--ink);transform:scale(1.3);}
+  .stepcount{font-family:var(--mono);font-size:12px;color:var(--muted);min-width:48px;text-align:center;}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ===================== HERO ===================== -->
+  <header class="hero">
+    <div class="kicker">调研笔记 · LLM Inference Systems</div>
+    <h1>大模型推理与跨实例算力调度</h1>
+    <p class="dek">调研笔记：先从一张 GPU 上「一个 token 是怎么算出来的」讲起，再把跨实例推理调度看成一个分层控制平面：引擎层（token）、缓存层（KV）、路由层（请求）、编排层（实例池）、成本层（市场）。</p>
+  </header>
+
+  <!-- ===================== 顶部完整目录 ===================== -->
+  <nav class="toc-card" id="top">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#part1">单卡：一个 token 是怎么算出来的</a>
+        <ul>
+          <li><a href="#s10">1.0 宏观流程：从 Prompt 到一段输出</a></li>
+          <li><a href="#s11">1.1 GPU 的三层结构：HBM / SRAM / Tensor Core</a></li>
+          <li><a href="#s12">1.2 两个阶段，两种瓶颈：Prefill vs Decode</a><span class="tag">交互 ①</span></li>
+          <li><a href="#s13">1.3 为什么 Decode 需要批处理：连续批处理</a><span class="tag">交互 ②</span></li>
+          <li><a href="#s14">1.4 vLLM 做了什么：PagedAttention 与显存管理</a><span class="tag">交互 ③</span></li>
+          <li><a href="#s15">1.5 前缀缓存复用：Prefix Caching / KV Reuse</a></li>
+        </ul>
+      </li>
+      <li><a href="#part2">跨实例调度：五层控制平面</a>
+        <ul>
+          <li><a href="#s20">2.0 总览：一条请求的调度过程</a><span class="tag">交互 ④</span></li>
+          <li><a href="#s21">2.1 从单卡到多实例：两种「多卡」与「实例」</a></li>
+          <li><a href="#s22">2.2 五种单位 = 五层控制平面</a></li>
+          <li><a href="#s23">2.3 总目标：在 SLO 约束下把成本压到最低</a></li>
+          <li><a href="#s24">2.4 为什么没有统一的全局最优求解器</a></li>
+        </ul>
+      </li>
+      <li><a href="#part3">引擎层：实例内部的排队与抢占</a>
+        <ul>
+          <li><a href="#s31">3.1 从 FCFS 到 SJF / SRTF</a></li>
+          <li><a href="#s32">3.2 MLFQ 与 FastServe 的 skip-join</a></li>
+          <li><a href="#s33">3.3 学习排序：把「长度未知」绕过去</a></li>
+          <li><a href="#s34">3.4 显存约束下的抢占：重算 vs 换出</a></li>
+        </ul>
+      </li>
+      <li><a href="#part4">缓存层：把 KV 状态当作可复用资产</a>
+        <ul>
+          <li><a href="#s41">4.1 前缀复用与 RadixAttention</a></li>
+          <li><a href="#s42">4.2 淘汰与分布式缓存</a></li>
+        </ul>
+      </li>
+      <li><a href="#part5">路由层：请求落到哪、要不要搬</a>
+        <ul>
+          <li><a href="#s51">5.1 怎么度量一个实例「忙不忙」</a></li>
+          <li><a href="#s52">5.2 负载感知路由</a></li>
+          <li><a href="#s53">5.3 前缀亲和路由：Preble 的 E2</a></li>
+          <li><a href="#s54">5.4 运行时迁移：Llumnix</a></li>
+          <li><a href="#s55">5.5 理论标尺：最优边界与稳定性</a></li>
+          <li><a href="#s56">5.6 核心矛盾：缓存亲和 vs 负载均衡</a></li>
+        </ul>
+      </li>
+      <li><a href="#part6">编排层：开多少实例、怎么切 P/D</a>
+        <ul>
+          <li><a href="#s61">6.1 PD 分离</a></li>
+          <li><a href="#s62">6.2 容量配置：P/D 配比</a><span class="tag">骨架</span></li>
+          <li><a href="#s63">6.3 弹性扩缩容与冷启动</a><span class="tag">骨架</span></li>
+        </ul>
+      </li>
+      <li><a href="#part7">成本层：用什么硬件、按什么经济约束</a>
+        <ul>
+          <li><a href="#s71">7.1 异构 GPU 配置与成本优化：Mélange</a><span class="tag">骨架</span></li>
+          <li><a href="#s72">7.2 Spot / preemptible：低成本资源与容错</a><span class="tag">骨架</span></li>
+          <li><a href="#s73">7.3 算力市场与去中心化供给</a><span class="tag">骨架</span></li>
+          <li><a href="#s74">7.4 高峰时调节接入的请求量</a><span class="tag">骨架</span></li>
+          <li><a href="#s75">7.5 公平、定价与成本博弈</a><span class="tag">骨架</span></li>
+        </ul>
+      </li>
+      <li><a href="#refs">附录 · 文献清单（带链接）</a></li>
+    </ol>
+  </nav>
+
+  <!-- ===================== 两列布局 ===================== -->
+  <div class="layout">
+  <article>
+
+    <!-- ============================================================ PART 1 -->
+    <hr class="partline" id="part1">
+    <div class="partlabel">Part 1 — 单卡</div>
+    <h2><span class="secn">01</span>一个 token 是怎么算出来的</h2>
+    <p class="lead">被调度的单元：一个 token 在硬件上是怎么算出来的。这一部分只用一张 GPU。</p>
+
+    <h3 id="s10">1.0 宏观流程：从 Prompt 到一段输出</h3>
+    <p class="first">在进入硬件细节之前，先用一张图将「一次推理从用户输入到返回文本」的宏观流程串起来。一条请求大致经过五步：<strong>分词 → 嵌入与位置信息 → Prefill（预填充）→ Decode（解码循环）→ 反词化输出</strong>。其中 Prefill 与 Decode 是两个性质完全不同的阶段，<strong>KV Cache</strong> 则是连接它们的中间状态。这张图也顺带回答几个最常见的困惑：Decode 阶段真正进入模型的新输入是什么、KV Cache 是怎么被用到的、新生成的 token 要不要再算一遍 KV。</p>
+
+    <figure class="demo">
+      <figcaption>宏观流程图 · 一次推理：从 Prompt 到输出文本</figcaption>
+      <svg viewBox="0 0 900 670" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;font-family:var(--sans);">
+        <defs>
+          <marker id="ah-mut" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="var(--faint)"/></marker>
+          <marker id="ah-r1" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="var(--r1d)"/></marker>
+          <marker id="ah-r2" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="var(--r2d)"/></marker>
+          <marker id="ah-r4" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="var(--r4d)"/></marker>
+        </defs>
+
+        <!-- ===== 主竖线（输入预处理）===== -->
+        <!-- A. Prompt -->
+        <rect x="150" y="18" width="310" height="46" rx="10" fill="var(--bg-soft)" stroke="var(--line)" stroke-width="1.5"/>
+        <text x="305" y="46" text-anchor="middle" font-family="var(--serif)" font-size="16" fill="var(--ink)">用户 Prompt（一段文本）</text>
+        <line x1="305" y1="64" x2="305" y2="84" stroke="var(--faint)" stroke-width="1.5" marker-end="url(#ah-mut)"/>
+
+        <!-- B. 预处理 -->
+        <rect x="70" y="84" width="470" height="60" rx="10" fill="#fff" stroke="var(--line)" stroke-width="1.5"/>
+        <text x="305" y="108" text-anchor="middle" font-family="var(--mono)" font-size="12.5" fill="var(--ink)">① 分词 Tokenize&#160;&#160;·&#160;&#160;② 词嵌入 Embedding</text>
+        <text x="305" y="128" text-anchor="middle" font-size="11.5" fill="var(--muted)">文本 → token id → 向量（查表 + RoPE 等位置信息，成本相对很小）</text>
+        <line x1="305" y1="144" x2="305" y2="166" stroke="var(--faint)" stroke-width="1.5" marker-end="url(#ah-mut)"/>
+
+        <!-- C. PREFILL -->
+        <rect x="70" y="166" width="470" height="150" rx="12" fill="var(--r1b)" stroke="var(--r1d)" stroke-width="1.5"/>
+        <text x="88" y="192" font-family="var(--serif)" font-size="16" fill="var(--r1d)">③ PREFILL 预填充阶段</text>
+        <rect x="398" y="176" width="128" height="20" rx="6" fill="#fff" stroke="var(--r1d)" stroke-width="1"/>
+        <text x="462" y="190" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--r1d)">Often Compute · TTFT</text>
+        <text x="90" y="222" font-size="13" fill="var(--ink)">• 整段 prompt 在每一层内批量并行计算，层与层仍顺序执行</text>
+        <text x="90" y="246" font-size="13" fill="var(--ink)">• 每层为每个 token 算出 Q / K / V 三个向量</text>
+        <text x="90" y="270" font-size="13" fill="var(--ink)">• 把所有 token 的 K、V 写入 KV Cache&#160;&#160;┄┄►</text>
+        <text x="90" y="294" font-size="13" fill="var(--ink)">• 用最后一个 token 的输出 → 预测第 1 个 token</text>
+        <path d="M305,316 V356" stroke="var(--faint)" stroke-width="1.5" marker-end="url(#ah-mut)"/>
+        <text x="315" y="340" font-family="var(--mono)" font-size="10.5" fill="var(--muted)">第 1 个 token 进入循环</text>
+
+        <!-- D. DECODE -->
+        <rect x="70" y="356" width="470" height="206" rx="12" fill="var(--r4b)" stroke="var(--r4d)" stroke-width="1.5"/>
+        <text x="88" y="382" font-family="var(--serif)" font-size="16" fill="var(--r4d)">④ DECODE 解码阶段 · 自回归循环</text>
+        <rect x="398" y="366" width="128" height="20" rx="6" fill="#fff" stroke="var(--r4d)" stroke-width="1"/>
+        <text x="462" y="380" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--r4d)">Often Memory · TPOT</text>
+        <text x="90" y="414" font-size="13" fill="var(--ink)">• 新进入模型主干的是上一步生成的 1 个 token</text>
+        <text x="90" y="438" font-size="13" fill="var(--ink)">• 这 1 个 token 过全部 N 层，算它自己的 Q / K / V</text>
+        <text x="90" y="462" font-size="13" fill="var(--ink)">• 它的 Q 读取 KV Cache 中的历史 K/V 做注意力&#160;&#160;◄┄┄</text>
+        <text x="90" y="486" font-size="13" fill="var(--ink)">• 把这个新 token 的 K/V 追加进 KV Cache&#160;&#160;┄┄►</text>
+        <text x="90" y="510" font-size="13" fill="var(--ink)">• LM head → 下一个 token；回到循环直到 EOS</text>
+        <!-- 循环箭头 -->
+        <path d="M70,524 H44 Q34,524 34,514 V404 Q34,394 44,394 H70" stroke="var(--r4d)" stroke-width="1.5" fill="none" marker-end="url(#ah-r4)"/>
+        <text x="40" y="462" font-family="var(--mono)" font-size="10.5" fill="var(--r4d)" transform="rotate(-90 40 462)" text-anchor="middle">自回归循环</text>
+
+        <line x1="305" y1="562" x2="305" y2="588" stroke="var(--faint)" stroke-width="1.5" marker-end="url(#ah-mut)"/>
+
+        <!-- E. 输出 -->
+        <rect x="150" y="588" width="310" height="46" rx="10" fill="var(--bg-soft)" stroke="var(--line)" stroke-width="1.5"/>
+        <text x="305" y="616" text-anchor="middle" font-family="var(--serif)" font-size="16" fill="var(--ink)">⑤ 反词化 Detokenize → 返回文本</text>
+
+        <!-- ===== KV Cache（右列，共享）===== -->
+        <rect x="606" y="200" width="266" height="330" rx="12" fill="var(--r2b)" stroke="var(--r2d)" stroke-width="1.5"/>
+        <text x="739" y="230" text-anchor="middle" font-family="var(--serif)" font-size="17" fill="var(--r2d)">KV Cache</text>
+        <text x="739" y="250" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--muted)">Prefill 与 Decode 之间的中间状态</text>
+        <!-- 小格阵列：示意每个 token×每层留下一组 K/V -->
+        <g>
+          <rect x="636" y="266" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.85"/>
+          <rect x="662" y="266" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.85"/>
+          <rect x="688" y="266" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.85"/>
+          <rect x="714" y="266" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.85"/>
+          <rect x="740" y="266" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.85"/>
+          <rect x="766" y="266" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.85"/>
+          <rect x="792" y="266" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.85"/>
+          <rect x="818" y="266" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.55"/>
+          <rect x="636" y="292" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.85"/>
+          <rect x="662" y="292" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.85"/>
+          <rect x="688" y="292" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.85"/>
+          <rect x="714" y="292" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.85"/>
+          <rect x="740" y="292" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.55"/>
+          <rect x="766" y="292" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.30"/>
+          <rect x="792" y="292" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.30"/>
+          <rect x="818" y="292" width="20" height="20" rx="3" fill="var(--r2d)" opacity="0.30"/>
+        </g>
+        <text x="739" y="338" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--r2d)">每个 token × 每层 → 一组 K/V</text>
+        <text x="739" y="378" text-anchor="middle" font-size="11.5" fill="var(--muted)">每个 token 在每一层、每个 KV head 留下 K/V；</text>
+        <text x="739" y="398" text-anchor="middle" font-size="11.5" fill="var(--muted)">在标准 dense causal attention 下，后来的 token</text>
+        <text x="739" y="418" text-anchor="middle" font-size="11.5" fill="var(--muted)">会读取历史 K/V，因此历史 K/V 可被反复复用。</text>
+        <text x="739" y="452" text-anchor="middle" font-size="11.5" fill="var(--muted)">序列每生成一个新 token，</text>
+        <text x="739" y="472" text-anchor="middle" font-size="11.5" fill="var(--muted)">已处理上下文多一格，KV 显存通常随之线性增长。</text>
+
+        <!-- 连线：Prefill 写入 -->
+        <path d="M540,266 C575,266 575,300 604,300" stroke="var(--r2d)" stroke-width="1.5" fill="none" stroke-dasharray="4 3" marker-end="url(#ah-r2)"/>
+        <text x="556" y="258" font-family="var(--mono)" font-size="10" fill="var(--r2d)">写 K/V</text>
+        <!-- 连线：Decode 读取（KV→Decode）-->
+        <path d="M606,470 C575,470 575,462 542,462" stroke="var(--r2d)" stroke-width="1.5" fill="none" stroke-dasharray="4 3" marker-end="url(#ah-r4)"/>
+        <text x="556" y="452" font-family="var(--mono)" font-size="10" fill="var(--r2d)">读 K/V</text>
+        <!-- 连线：Decode 追加（Decode→KV）-->
+        <path d="M540,500 C575,500 575,506 604,506" stroke="var(--r2d)" stroke-width="1.5" fill="none" stroke-dasharray="4 3" marker-end="url(#ah-r2)"/>
+        <text x="552" y="524" font-family="var(--mono)" font-size="10" fill="var(--r2d)">追加 K/V</text>
+      </svg>
+      <div class="tlnote" style="margin-top:14px">读图要点：<b>Prefill</b> 在每层内批量处理整段 prompt，通常更容易吃满算力，同时把 prompt token 的 K/V 写进 KV Cache，并吐出第 1 个 token；<b>Decode</b> 每步只让 1 个新 token 进入模型主干，通常更容易受权重读取和历史 KV 读取的带宽限制，再把自己的 K/V 追加回去。两阶段共享同一份 KV Cache。</div>
+    </figure>
+
+    <p class="first">一些问题</p>
+
+    <p><strong>① 输入怎么变成模型能处理的东西？</strong> 用户的 prompt 先被<strong>分词（Tokenize）</strong>切成一串 token id（如 <code>"相对论" → [12, 873, 40]</code>），再经<strong>词嵌入（Embedding）</strong>把每个 id 查表换成一个向量；位置信息通常通过 RoPE 等机制进入注意力计算。这些成本相对 N 层 Transformer 主体很小，真正昂贵的是后面的矩阵乘和注意力计算。</p>
+
+    <p><strong>② Prefill 在干嘛、KV Cache 是怎么来的？</strong> Prefill 把整段 prompt 作为一个批量序列送进模型：在每一层内，多个 prompt token 可以并行计算；但层与层之间仍然按 Transformer 顺序往前推进。在每一层的注意力里，模型为 token 算出 Q、K、V，其中 <strong>K 和 V 被存进 KV Cache</strong>（准确说是每一层、每个 KV head 存一份；使用 GQA/MQA 的模型里，KV head 数可能少于 query head）。所以 prefill 一结束，KV Cache 里就已经装好了「prompt 里每个 token、在每一层留下的 K/V」。与此同时，最后一个 token 过完最后一层的输出，经 LM head 就产生了<strong>第 1 个新 token</strong>。也就是说 Prefill 一举两得：建好 KV Cache + 吐出第一个 token。</p>
+
+    <p><strong>③  KV Cache 在 decode 里怎么被用到？</strong> 这 1 个新 token 也要过全部 N 层。在每层注意力里，它算出自己的 Q、K、V。它的 <strong>Q 不需要把所有历史 token 的 K/V 重算一遍</strong>，而是直接读 KV Cache 里已经存好的历史 K、V 来做注意力（Q·K 打分 → softmax → 对 V 加权求和）。在标准 dense causal attention 下，新 token 会看见全部历史；一些长上下文模型可能使用滑动窗口、局部注意力或 KV 压缩，这时读取范围会被限制。无论如何，KV Cache 省掉的核心成本都是：历史 token 的 K/V 通常只在它们「第一次出现」时算一次，之后被反复复用。</p>
+
+    <p><strong>④ 新 token 要不要再算 KV、怎么存？</strong> 要。这个新 token 自己算出的 K、V，会被<strong>追加进 KV Cache</strong>（每层各追加一格），这样下一步生成的 token 才能看到它。所以 decode 并不是「把 prefill 重做一遍」，而是在同一套 Transformer 结构里一次只处理新生成的 1 个 token。区别在于<em>一次处理多少 token</em>：Prefill 通常把整段 prompt 批量处理，更容易吃满算力；Decode 每步只推进新 token，更容易受模型权重读取、历史 KV 读取和 KV 显存容量约束。</p>
+
+    <h3 id="s11">1.1 GPU 的三层结构：HBM / SRAM / Tensor Core</h3>
+    <p class="first">把一张 GPU 想成三层「远近不同」的存储与计算单元。最外层是 <strong>HBM（高带宽显存）</strong>，容量大（A100 是 40/80 GB），但相对片上缓存和计算单元而言更远，带宽约 2&nbsp;TB/s——模型权重和 KV Cache 主要住在这里。中间是 <strong>SRAM（片上缓存 / 寄存器）</strong>，紧贴计算单元，极快但极小，通常只有几十&nbsp;MB 量级。最里层是 <strong>Tensor Core / ALU 计算阵列</strong>，峰值算力可达数百&nbsp;TFLOPS，但它们需要不断从显存和片上缓存拿到数据才能高效运算。</p>
+    <p>关键的不对称在于：<em>算得快，但搬得慢</em>。计算单元一条指令就能算完一个矩阵块，可是要先把权重从 HBM 一路搬到 SRAM 才能开算。当一次计算需要的数据量很大、而真正的运算量很小时，计算阵列就只能干等着数据——这就是所谓的<strong>访存受限（Memory-Bound）</strong>。反过来，如果有海量运算要做、数据搬运相对不是瓶颈，就是<strong>计算受限（Compute-Bound）</strong>。LLM 推理的 Prefill 与 Decode 经常分别偏向这两种状态，但具体瓶颈会随模型、batch、上下文长度和硬件变化。</p>
+
+    <h3 id="s12">1.2 两个阶段，两种瓶颈：Prefill vs Decode</h3>
+    <p class="first">一次生成分两步。<strong>Prefill</strong>：把整段 prompt 喂进模型，在每层内批量算出 token 的 K/V，写进 KV Cache。这一步通常运算量大，更容易受计算能力限制，直接影响<strong>首字延迟 TTFT</strong>。<strong>Decode</strong>：之后每生成一个新 token，都要再次经过模型各层，并读取模型权重和历史 KV；但这一轮实际只处理少量新 token，计算量相对小，常常更受显存带宽限制，影响<strong>每 token 延迟 TPOT</strong>。</p>
+    <p>下面这个组件把这两种典型状态摊开看：在 Decode 视角下，时间主要花在把权重和历史 KV 从 HBM 搬到计算单元附近，计算阵列可能有较多空闲；切到 Prefill 视角，整批 prompt 一起计算，算力利用率通常更高。不过这不是硬性定律：短 prompt、小 batch、长上下文、GQA/MQA、量化精度和硬件代际都会改变瓶颈位置。后面很多优化的共同思路是：<em>既然搬一次数据和占一份 KV 显存都很贵，就尽量让更多有效 token 分摊这些成本</em>。</p>
+
+    <figure class="demo">
+      <figcaption>单卡数据流：Decode（访存受限）vs Prefill（计算受限）</figcaption>
+      <section class="act" id="act1">
+        <div class="ledger">
+          <div class="stat"><div class="k"><span class="dot" style="background:var(--r4)"></span><span id="a1-moved-label">本轮已搬运权重</span></div><div class="v" id="a1-moved">0<small>GB</small></div></div>
+          <div class="stat util"><div class="k"><span class="dot" style="background:var(--r1)"></span>算力利用率</div><div class="v" id="a1-util">0<small>%</small></div></div>
+          <div class="stat idle"><div class="k"><span class="dot" style="background:var(--r2)"></span><span id="a1-idle-label">计算单元空闲</span></div><div class="v" id="a1-idle">0<small>%</small></div></div>
+          <div class="stat"><div class="k"><span class="dot"></span><span id="a1-layer-label">正在过第几层</span></div><div class="v" id="a1-layer">0<small>/32</small></div></div>
+        </div>
+        <div class="poolcard" id="a1-card">
+          <div class="poolhead">
+            <h2 id="a1-pool-title">单 Token 生成的数据流：HBM → SRAM → 计算阵列</h2>
+            <span class="cap" id="a1-pool-cap">看数据如何从显存走到计算单元</span>
+          </div>
+          <div class="poolsub" id="a1-pool-sub">自回归生成时，每步只推进少量新 token，却仍要反复读取模型权重和历史 KV。数据搬运通常比这一小步计算更慢，所以 Decode 阶段容易受显存带宽限制。</div>
+          <div class="hw" id="a1-hw">
+            <div class="unit hbm" id="a1-unit-left">
+              <span class="utag" id="a1-left-tag">HBM · 显存</span>
+              <div class="uname" id="a1-left-name">高带宽显存</div>
+              <div class="uspec" id="a1-left-spec">16 GB 权重<br>带宽 ~2 TB/s（远 · 慢）</div>
+              <div class="wtiles" id="a1-wtiles"></div>
+            </div>
+            <div class="bus">
+              <div class="buslabel" id="a1-bus-a">搬运（慢）</div>
+              <div class="busline"></div>
+              <div class="packet" id="a1-pk-fwd"></div>
+            </div>
+            <div class="unit sram" id="a1-unit-mid">
+              <span class="utag" id="a1-mid-tag">SRAM · 寄存器</span>
+              <div class="uname" id="a1-mid-name">片上缓存</div>
+              <div class="uspec" id="a1-mid-spec">仅 ~数十 MB<br>贴着计算单元（极快 · 极小）</div>
+              <div class="sramfill"><i id="a1-sramfill"></i></div>
+            </div>
+            <div class="bus">
+              <div class="buslabel" id="a1-bus-b">喂给 ALU</div>
+              <div class="busline"></div>
+              <div class="busline back"></div>
+              <div class="packet back" id="a1-pk-back"></div>
+            </div>
+            <div class="unit alu" id="a1-unit-right">
+              <span class="utag" id="a1-right-tag">Tensor Core · ALU 阵列</span>
+              <div class="uname" id="a1-right-name">计算阵列</div>
+              <div class="uspec" id="a1-right-spec">~312 TFLOPS · 上万核<br>一条指令算一个矩阵块</div>
+              <div class="alugrid" id="a1-alu"></div>
+              <div class="promptgrid" id="a1-prompt"></div>
+              <div class="kvgrid" id="a1-kv"></div>
+            </div>
+          </div>
+          <div class="phaserow">
+            <span>当前阶段：</span>
+            <span class="phasebadge idle" id="a1-phase">待机 idle</span>
+            <span id="a1-ffnlabel" style="color:var(--faint)"></span>
+          </div>
+          <div class="ffnnote" id="a1-note-a">
+            <span class="chip">为什么要经过 SRAM？计算单元通常只能高效处理已经放到<b>片上缓存/寄存器</b>附近的数据</span>
+          </div>
+          <div class="ffnnote" id="a1-note-b">
+            <span class="chip">ALU：执行基础浮点乘加</span>
+            <span class="chip">Tensor Core：加速小块矩阵乘加</span>
+            <span class="chip">FFN：把隐藏向量映射到更高维再映回原维度</span>
+            <span class="chip">容量限制：多 GB 权重需要<b>分块流式加载</b></span>
+          </div>
+          <div class="timeline">
+            <div class="tlh"><span id="a1-tlhead">一个 token 的时间都花在哪（按层累积）</span><span id="a1-tlpct">搬运 — / 计算 —</span></div>
+            <div class="tltrack" id="a1-tl"></div>
+            <div class="tlnote" id="a1-tlnote">橙色表示数据读取，绿色表示计算。Decode 阶段常常把更多时间花在数据搬运上。</div>
+          </div>
+        </div>
+        <div class="narrate">
+          <div class="num" id="a1-num">I</div>
+          <div class="body">
+            <h2 id="a1-title">Decode 阶段：自回归生成的访存瓶颈</h2>
+            <p id="a1-text">在 Decode 阶段，系统每步只推进少量新 token，但仍要逐层读取模型权重，并访问历史 KV。瓶颈往往不是这一步计算本身，而是把数据搬到计算单元附近。点击「下一层」可以观察这个过程。</p>
+            <div class="tech" id="a1-tech">核心优化思路：一次模型执行的固定成本很高，如果把多个请求的 token 放在同一批里算，就能提高算术强度并分摊访存开销（见下一节）。</div>
+          </div>
+        </div>
+        <div class="controls">
+          <button class="btn ghost" id="a1-cmp" data-mode="decode">切到 Prefill 视角</button>
+          <button class="btn ghost" id="a1-reset">↺ 重置</button>
+          <span class="stepcount" id="a1-step">第 0 / 32 层</span>
+          <button class="btn ghost" id="a1-auto">⏩ 自动播完</button>
+          <button class="btn" id="a1-next">下一层 ▶</button>
+        </div>
+      </section>
+    </figure>
+
+    <h3 id="s13">1.3 为什么 Decode 需要批处理：连续批处理（Continuous Batching）</h3>
+    <p class="first">如果一个 Decode 步只服务一个请求，搬权重、读 KV、调度内核的固定开销都很难被摊薄。更常见的做法是把<strong>多个请求当前要生成的 token 拼成一个批次</strong>一起算：同一层的权重和计算 tile 可以服务一批 token，矩阵乘的算术强度更高，访存成本也更容易被分摊。真正的问题变成：这个批次该怎么维护。</p>
+    <p><strong>静态批处理（Static Batching）</strong>把一批请求固定在一起，通常要等批内<em>最长</em>的请求生成完，整批才结束；先完成的请求只能空占位置。<strong>连续批处理（Continuous Batching）</strong>则把调度粒度细化到 <em>token / iteration 级</em>：每生成一步就检查一次，谁结束了就移出，空出的位置马上给排队的新请求。这正是 <a class="ref" href="#refs">Orca（OSDI 2022）</a> 提出的 iteration-level scheduling 的核心。下面的组件让两种策略并排跑，可以直观看到右侧（连续批处理）更少留下空位。</p>
+    <p>这里还有一个吞吐与延迟的权衡：批越大，GPU 通常越容易跑满，总吞吐更高；但请求可能要等批次、等显存或等 token budget，尾延迟也可能变差。因此现代推理引擎往往不是只看「请求数」，还会同时限制 <code>max_num_batched_tokens</code>、最大并发序列数、KV 剩余容量和每类请求的 SLO。</p>
+
+    <figure class="demo">
+      <figcaption>静态批处理 vs 连续批处理</figcaption>
+      <section class="act" id="act2">
+        <div class="sliderbox">
+          <h2>批处理规模对访存成本的分摊效应</h2>
+          <div class="sub">权重读取和 kernel 启动有较强固定开销。把多个请求的 token 放到同一个批次里，可以提高矩阵乘的算术强度，从而提高吞吐。</div>
+          <div class="bigstats">
+            <div class="bigstat m"><div class="bk">示意：权重访存量</div><div class="bv" id="a2-mem">16.0 → 16.1 GB</div></div>
+            <div class="bigstat u"><div class="bk">GPU 算力利用率</div><div class="bv" id="a2-util">5% → ~90%</div></div>
+            <div class="bigstat t"><div class="bk">总吞吐</div><div class="bv" id="a2-tput">52 → ~1,100 tok/s</div></div>
+          </div>
+        </div>
+        <div class="twocol">
+          <div class="colcard bad">
+            <h3>静态批处理 (Static Batching)</h3>
+            <div class="csub">一批请求一起开始，通常要等最长的那个结束。先完成的请求会留下空位（灰格），资源没有被继续使用。</div>
+            <div class="slots" id="a2-static"></div>
+            <div class="colstat"><span>本批已生成 <b id="a2-static-tok">0</b> tok</span><span>利用率 <b id="a2-static-u">100%</b></span></div>
+            <div class="ubar"><i id="a2-static-ubar" style="width:100%"></i></div>
+          </div>
+          <div class="colcard good">
+            <h3>连续批处理 (Continuous Batching)</h3>
+            <div class="csub">每生成一步就更新批次：完成的请求移出，排队请求补上，空位更少。</div>
+            <div class="slots" id="a2-cont"></div>
+            <div class="colstat"><span>累计已生成 <b id="a2-cont-tok">0</b> tok</span><span>利用率 <b id="a2-cont-u">100%</b></span></div>
+            <div class="ubar"><i id="a2-cont-ubar" style="width:100%"></i></div>
+          </div>
+        </div>
+        <div class="narrate">
+          <div class="num">II</div>
+          <div class="body">
+            <h2>批处理调度：分摊访存开销与动态并发</h2>
+            <p>批处理让多个请求共享同一轮模型执行，连续批处理进一步允许请求在 token 粒度上进出批次。这样可以减少空位，让 GPU 更稳定地处理有效 token。</p>
+            <div class="tech">要让请求随时进出批次，KV 显存也要能灵活分配和回收。传统连续显存预留不够适合这种动态队列，这就引出下一节的 PagedAttention。</div>
+          </div>
+        </div>
+      </section>
+    </figure>
+
+    <h3 id="s14">1.4 vLLM 做了什么：PagedAttention 与显存管理</h3>
+    <p class="first">连续批处理要随时让请求进进出出，可显存却是个麻烦。KV Cache 的占用<em>随已处理上下文长度近似线性增长</em>，包括 prompt token 和后续生成 token，而每个请求最终长度未知。传统做法容易按较长上限预留一整段<strong>连续显存</strong>，结果是很多空间被预留却暂时用不上；在长上限、短请求的极端示例里，有效利用率会很低，这就是<strong>内部碎片</strong>。</p>
+    <p><a class="ref" href="#refs">vLLM 的 PagedAttention</a> 把操作系统的<strong>虚拟内存分页</strong>思路搬到了 KV Cache 上：物理显存切成固定大小的「块（block，如 16 token/块）」，请求按需一块块申请，逻辑上连续的序列可以映射到物理上<em>离散</em>的块，靠一张块表维系顺序。这样一来，浪费主要集中在每个请求最后一个没填满的块里；在合适负载下，显存利用率可以接近 vLLM 论文报告的 90% 左右，也让连续批处理更容易落地。下面的组件可以单步走完整个生命周期：分配、解码累积、并发分页、回收、补位；也可以切换到「A100-80G 示例配置 ≈ 8192 块」视图感受量级。</p>
+
+    <figure class="demo">
+      <figcaption>KV Cache 显存池与 PagedAttention 分页（方向键 ← → 可翻步）</figcaption>
+      <section class="act" id="act3">
+        <div class="ledger">
+          <div class="stat"><div class="k"><span class="dot"></span>已用 KV 显存</div><div class="v" id="s-mem">0<small>MB</small></div></div>
+          <div class="stat util"><div class="k"><span class="dot" style="background:var(--r1)"></span>显存池利用率</div><div class="v" id="s-util">0<small>%</small></div></div>
+          <div class="stat"><div class="k"><span class="dot"></span>活跃请求</div><div class="v" id="s-req">0</div></div>
+          <div class="stat waste"><div class="k"><span class="dot" style="background:var(--r2)"></span>内部碎片浪费</div><div class="v" id="s-waste">0<small>MB</small></div></div>
+        </div>
+        <div class="main">
+          <div>
+            <div class="poolcard">
+              <div class="poolhead">
+                <h2>GPU 显存池（KV Cache）</h2>
+                <div class="poolview" id="poolview">
+                  <button class="vbtn active" data-view="demo">演示池 · 48 块</button>
+                  <button class="vbtn" data-view="real">A100-80G 示例 · ≈8192 块</button>
+                </div>
+              </div>
+              <div class="poolsub" id="pool-sub">方格代表物理块（Block，示例中每块含16个token槽）。亮部表示已分配并写入的 KV 数据，暗部表示已分配但尚未使用的空间（内部碎片）。</div>
+              <div class="grid" id="grid"></div>
+              <div class="legend" id="demo-legend">
+                <span><i style="background:var(--r1)"></i>R1 机器学习</span>
+                <span><i style="background:var(--r2)"></i>R2 翻译（短）</span>
+                <span><i style="background:var(--r3)"></i>R3 写诗（长）</span>
+                <span><i style="background:var(--r4)"></i>R4 相对论</span>
+                <span><i style="background:var(--bg-soft4)"></i>空闲块</span>
+              </div>
+              <div id="realwrap" style="display:none">
+                <div class="realgrid" id="realgrid"></div>
+                <div class="realcap" id="realcap"></div>
+                <div class="realpresets">
+                  <span style="font-size:11.5px;color:var(--muted);align-self:center">看 token 怎么吃显存：</span>
+                  <button class="pbtn active" data-pre="current">当前 4 个请求</button>
+                  <button class="pbtn" data-pre="8k">1 个 8k 上下文</button>
+                  <button class="pbtn" data-pre="32k">1 个 32k 上下文</button>
+                  <button class="pbtn" data-pre="128k">1 个 128k 上下文（独占）</button>
+                </div>
+              </div>
+            </div>
+            <div class="compare" id="compare">
+              <h3 id="compare-title">不同显存分配策略的资源消耗对比</h3>
+              <div class="minicompare">
+                <div class="mini">
+                  <h4>静态连续预分配 (Static Allocation)</h4>
+                  <div class="minigrid" id="mini-bad"></div>
+                  <div class="mnote" id="mini-bad-note"></div>
+                </div>
+                <div class="mini">
+                  <h4>按需分页分配 (PagedAttention)</h4>
+                  <div class="minigrid" id="mini-good"></div>
+                  <div class="mnote" id="mini-good-note"></div>
+                </div>
+              </div>
+              <div class="bar bad"><div class="lab"><span>示意：静态预分配（按 2048 上限预留）</span><b id="bar-bad-v">3%</b></div><div class="track"><div class="fill" id="bar-bad" style="width:3%"></div></div></div>
+              <div class="bar good"><div class="lab"><span>示意：PagedAttention（按实际用量分页）</span><b id="bar-good-v">90%</b></div><div class="track"><div class="fill" id="bar-good" style="width:90%"></div></div></div>
+              <p style="font-size:12.5px;color:var(--muted);margin-top:4px" id="compare-note"></p>
+            </div>
+          </div>
+          <div class="side">
+            <div class="reqcard">
+              <h3>请求队列</h3>
+              <div id="reqs"></div>
+            </div>
+            <div class="blocktable" id="bt">
+              <h3>R1 映射表 (逻辑块 → 物理块)</h3>
+              <div id="bt-rows"></div>
+              <p class="note">逻辑上连续的一段序列，可以映射到物理上不连续的显存块里，思路接近操作系统的虚拟内存分页。</p>
+            </div>
+          </div>
+        </div>
+        <div class="narrate">
+          <div class="num" id="n-num">0</div>
+          <div class="body">
+            <h2 id="n-title"></h2>
+            <p id="n-text"></p>
+            <div class="tech" id="n-tech"></div>
+          </div>
+        </div>
+        <div class="controls">
+          <button class="btn ghost" id="prev">← 上一步</button>
+          <div class="dots" id="dots"></div>
+          <span class="stepcount" id="count"></span>
+          <button class="btn" id="next">下一步 →</button>
+        </div>
+      </section>
+    </figure>
+
+    <h3 id="s15">1.5 前缀缓存复用：Prefix Caching / KV Reuse</h3>
+    <p class="first">有了对 KV 物理块的精细管理后，另一个极具收益的优化更容易系统化实现：<strong>前缀缓存复用（Prefix Caching）</strong>。它的核心思路是：如果多个请求拥有相同的前缀内容，可以直接复用这段前缀已经计算好的 KV 缓存，而不是每次都从头 prefill。</p>
+    <p>假设有两个不同的请求，它们的 prompt 结构如下：<br>
+    请求 A：<code>[系统提示...500 token] [用户问题 A...20 token]</code><br>
+    请求 B：<code>[系统提示...500 token] [用户问题 B...30 token]</code></p>
+    <p>在这两个请求中，前 500 个 token 完全一样（共享前缀）。由于 LLM 的 causal attention 机制，这 500 个 token 的 K、V 向量在 A 和 B 里算出来是完全相同的——因为每个 token 的 K、V 只依赖它前面的 token，而前 500 个 token 的上下文在两个请求里一字不差。注意这里要求的不只是语义相似，而是 token 序列一致；系统提示里多一个空格、模板版本变了，都可能导致缓存无法直接命中。</p>
+    <p>所以，如果请求 A 先来，系统把这 500 个 token 的 KV 算好并存在显存的物理块里；当请求 B 再来时，系统发现「你的前 500 个 token 和缓存里的某段前缀一样」，就可以直接复用这段 KV。B 仍然要新算用户问题 B 那 30 个 token 的 Prefill，而且这 30 个 token 在计算时仍会 attend 到已复用的 500-token 前缀；省掉的是前 500 个 token 的重复 K/V 计算。这通常能降低首字延迟（TTFT），也能节省算力。</p>
+
+    <div class="callout"><b>第 1 章小结：</b>单卡推理的优化大多围绕一个问题展开：如何让昂贵的「搬权重、读 KV、占 KV 显存」服务更多有效 token。Continuous Batching 减少时间上的空位，PagedAttention 减少显存碎片并支持动态回收，Prefix Caching 让可复用的历史 KV 状态变成资产。但这些优化也会引入新的调度约束：batch 不能无限变大，KV 显存不能无限占用，缓存命中也可能和负载均衡冲突。到这里为止，问题还主要在<b>一张卡或一个实例之内</b>。第 2 部分把镜头拉远：当流量大到需要多个实例时，调度对象会从 token 放大到请求、KV、实例池、集群和市场。</div>
+
+    <div class="callout" style="border-left-color:var(--r4d)"><b>贯穿第 2 部分的主线——五层控制平面：</b>真实的推理服务是分层搭起来的，每一层有自己的调度器，各自决定一种「单位」。从细到粗、从快到慢依次是：<b>引擎层</b>（token，毫秒级，决定这一拍 batch 里放谁）→ <b>缓存层</b>（KV / 前缀，决定哪些状态留着复用）→ <b>路由层</b>（请求，决定发去哪个实例、要不要中途搬走）→ <b>编排层</b>（实例 / P-D 池，分钟级，决定开多少实例、几个做 prefill 几个做 decode）→ <b>成本层</b>（GPU / 集群 / 市场，小时到天，决定用什么卡、按什么价）。一条请求被服务时会穿过这五层，每层替它做一个决策。后面五章就是逐层展开，下一节先用一个交互总览把这五层摆在一起看。</div>
+
+    <!-- ============================================================ PART 2 -->
+    <hr class="partline" id="part2">
+    <div class="partlabel">Part 2 — 跨实例调度</div>
+    <h2><span class="secn">02</span>五层控制平面</h2>
+    <p class="lead">从单卡走到多实例以后，问题不再是「多开几张卡」这么简单。这一部分提出一个看待整个领域的主线：真实的推理服务是<b>分层</b>搭起来的，每一层有自己的调度器，各自管一种「单位」。一条请求被服务时，会从上到下穿过这五层，每层替它做一个决策。后面五章就是沿这根轴逐层展开。先用一个交互总览把五层摆在一起看。</p>
+
+    <!-- ===== 交互组件 ④ · 五层控制平面总览 ===== -->
+    <style>
+      figure#s20.demo{padding:14px 18px;margin-top:18px;margin-bottom:22px;}
+      figure#s20.demo > figcaption{margin-bottom:7px;}
+      .ov-wrap{font-family:var(--sans);max-width:820px;margin:0 auto;}
+      .ov-intro{font-size:12px;color:var(--muted);margin-bottom:6px;line-height:1.45;}
+      .ov-axis{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10.5px;
+        color:var(--faint);letter-spacing:.5px;margin:0 2px 5px;text-transform:uppercase;}
+      .ov-grid{border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden;}
+      .ov-row{border:0;border-bottom:1px solid var(--line);background:transparent;
+        display:grid;grid-template-columns:118px minmax(0,1fr) 76px;column-gap:10px;row-gap:1px;padding:5px 9px 6px;}
+      .ov-row:last-child{border-bottom:0;}
+      .ov-row:hover{background:var(--bg-soft);}
+      .ov-head{display:contents;}
+      .ov-name{display:flex;flex-direction:column;gap:2px;align-self:start;}
+      .ov-name .ln{font-family:var(--serif);font-size:13.5px;color:var(--ink);line-height:1.15;}
+      .ov-name .unit{font-family:var(--mono);font-size:9.5px;color:#fff;border-radius:4px;
+        padding:1px 5px;display:inline-flex;width:fit-content;min-height:0;height:auto;border:0;white-space:nowrap;
+        text-align:left;align-items:center;justify-content:flex-start;line-height:1.25;}
+      .ov-decide{font-size:12.5px;color:var(--ink);line-height:1.25;align-self:start;padding-top:1px;}
+      .ov-meta{display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right;align-self:start;}
+      .ov-scale{font-family:var(--mono);font-size:9.5px;color:var(--muted);border:1px solid var(--line);
+        border-radius:4px;padding:0 5px;background:var(--bg-soft);line-height:1.45;}
+      .ov-papers{font-family:var(--mono);font-size:9.5px;color:var(--faint);line-height:1.25;}
+      .ov-detail{grid-column:2/4;max-height:none;opacity:1;padding:0;transition:none;
+        font-size:11.5px;color:var(--muted);line-height:1.32;border-top:0;}
+      .ov-detail a{color:var(--r4d);text-decoration:none;border-bottom:1px solid rgba(63,127,201,.3);}
+      .ov-tip{font-family:var(--mono);font-size:10.5px;color:var(--faint);margin-top:6px;text-align:left;}
+      .ov-c1{background:var(--r1d);} .ov-c2{background:var(--r2d);}
+      .ov-c3{background:var(--r4d);} .ov-c4{background:var(--r3d);} .ov-c5{background:var(--ink);}
+      .ov-row[data-l="1"]{border-left:4px solid var(--r1d);}
+      .ov-row[data-l="2"]{border-left:4px solid var(--r2d);}
+      .ov-row[data-l="3"]{border-left:4px solid var(--r4d);}
+      .ov-row[data-l="4"]{border-left:4px solid var(--r3d);}
+      .ov-row[data-l="5"]{border-left:4px solid var(--ink);}
+      @media(max-width:680px){
+        .ov-wrap{max-width:none;}
+        .ov-row{grid-template-columns:1fr;row-gap:4px;padding:7px 9px;}
+        .ov-detail{grid-column:1;}
+        .ov-meta{flex-direction:row;align-items:center;justify-content:flex-start;}
+      }
+    </style>
+    <figure class="demo" id="s20">
+      <figcaption>五层控制平面</figcaption>
+      <div class="ov-wrap">
+        <div class="ov-axis"><span>↑ 细 · 快 · 贴近此刻</span><span>粗 · 慢 · 背景设定 ↓</span></div>
+        <div class="ov-grid" id="ov-grid">
+
+          <div class="ov-row" data-l="1">
+            <div class="ov-head">
+              <div class="ov-name"><span class="ln">引擎层</span><span class="unit ov-c1">token · iteration</span></div>
+              <div class="ov-decide">这一批次推进哪些请求？各自算多少 token？谁被抢占？</div>
+              <div class="ov-meta"><span class="ov-scale">毫秒级</span><span class="ov-papers">Orca · Sarathi</span></div>
+            </div>
+            <div class="ov-detail">实例内部每生成一个 token 就重新组一次批：决定队列里谁先算、长请求要不要让短请求先过、显存不够时抢占谁。这是第 1 部分「连续批处理」在单实例里的调度版本。 → <a href="#part3">见第 3 章 · 引擎层</a></div>
+          </div>
+
+          <div class="ov-row" data-l="2">
+            <div class="ov-head">
+              <div class="ov-name"><span class="ln">缓存层</span><span class="unit ov-c2">KV block · 前缀</span></div>
+              <div class="ov-decide">哪些 KV 留下来复用、哪些被淘汰？</div>
+              <div class="ov-meta"><span class="ov-scale">毫秒–秒</span><span class="ov-papers">vLLM · SGLang</span></div>
+            </div>
+            <div class="ov-detail">算过的 KV 是有价值的状态：相同前缀的请求可以直接复用，省掉重复 prefill。这一层管缓存的组织（基数树）、命中判断和淘汰，也是路由层「往哪发」的依据。 → <a href="#part4">见第 4 章 · 缓存层</a></div>
+          </div>
+
+          <div class="ov-row" data-l="3">
+            <div class="ov-head">
+              <div class="ov-name"><span class="ln">路由层</span><span class="unit ov-c3">请求 · 会话</span></div>
+              <div class="ov-decide">新请求发去哪个实例？要不要中途搬走？</div>
+              <div class="ov-meta"><span class="ov-scale">请求级</span><span class="ov-papers">Preble · Llumnix</span></div>
+            </div>
+            <div class="ov-detail">这是「跨实例」的起点：先要能比较实例谁更忙，再决定请求落到哪——既想命中缓存，又不想把热门实例压垮。落错了还能靠运行时迁移补救。本章是全文的重心。 → <a href="#part5">见第 5 章 · 路由层</a></div>
+          </div>
+
+          <div class="ov-row" data-l="4">
+            <div class="ov-head">
+              <div class="ov-name"><span class="ln">编排层</span><span class="unit ov-c4">实例 · P-D 池</span></div>
+              <div class="ov-decide">开几个实例？几个做 prefill、几个做 decode？</div>
+              <div class="ov-meta"><span class="ov-scale">秒–分钟</span><span class="ov-papers">DistServe · Splitwise</span></div>
+            </div>
+            <div class="ov-detail">路由层在「现有实例」里挑；这一层决定现有实例本身有多少、怎么分工。PD 分离把 prefill 和 decode 拆到不同实例，扩缩容随流量增减实例数——它给路由层划定了可选空间。 → <a href="#part6">见第 6 章 · 编排层</a></div>
+          </div>
+
+          <div class="ov-row" data-l="5">
+            <div class="ov-head">
+              <div class="ov-name"><span class="ln">成本层</span><span class="unit ov-c5">GPU · 集群 · 市场</span></div>
+              <div class="ov-decide">用多少卡、哪种卡？spot 还是按需？怎么定价？</div>
+              <div class="ov-meta"><span class="ov-scale">小时–天</span><span class="ov-papers">Mélange · SpotServe</span></div>
+            </div>
+            <div class="ov-detail">最外层管钱：异构 GPU 怎么混搭最便宜、要不要用可能被回收的竞价实例、多租户怎么公平、价格能不能把高峰需求推开。前面所有决策都在这层定下的预算和硬件上展开。 → <a href="#part7">见第 7 章 · 成本层</a></div>
+          </div>
+
+        </div>
+        <p class="ov-tip">提示：这五层是同一个调度问题在不同单位、不同时间尺度上的切面。</p>
+      </div>
+    </figure>
+    <h3 id="s21">2.1 从单卡到多实例：两种「多卡」与「实例」</h3>
+    <p class="first">在讨论跨实例调度之前，先把两类完全不同的「多卡」分开，因为它们要解决的问题、约束和目标都不一样。</p>
+    <p><strong>第一类是因为模型放不下而被迫拆到多卡。</strong>当单个模型的参数量超过一张 GPU 的显存时，必须把模型切开分布到多张卡上协同完成一次前向计算（张量并行、流水线并行）。这时多张卡在逻辑上是一个不可分割的整体，每次推理都要这组卡共同参与、通过 NVLink 等高速互联频繁通信。它的核心是模型切分策略与通信开销的权衡，属于并行计算。</p>
+    <p><strong>第二类是因为请求太多而需要多开实例。</strong>当单张卡（或单个并行组）已经能装下整个模型、但吞吐量喂不饱所有用户时，就部署多个相互独立的模型副本。每个副本都能独立完整地处理一条请求，多张卡之间不再为同一次计算通信，而是各自服务不同请求。它的核心是请求如何在多个独立副本之间分配，属于资源调度。</p>
+    <div class="callout"><b>统一术语：</b>本文只讨论第二类。下文把「一个能独立完整处理请求的模型副本」称为一个<b>实例（instance）</b>。一个实例可能对应一张卡，也可能对应一组张量并行绑定的卡。无论底层是几张卡，从调度视角看它都是一个最小的、不可再分的<b>资源</b>单位——第一类「多卡」被当作黑盒封装进了实例内部。一个实例拥有完整模型权重，维护自己的 KV Cache 显存池，跑独立的连续批处理循环。</div>
+
+    <h3 id="s22">2.2 五种单位 = 五层控制平面</h3>
+    <p class="first">实例是一个常被误认为「最小单位」的概念，先把它放对位置。<b>实例是跨实例调度里最小的资源单元</b>——分配资源时，最小一份就是一个实例；但它<b>不是系统的最小状态单元</b>：比它小的有 KV block、token，比它大的有 P-D 池、集群、市场。两个「最小」不是一回事。把这条尺子摊开，整个领域的调度对象就是从小到大的一串单位，而每一种单位恰好对应生产系统里的一层调度器：</p>
+    <ul>
+      <li><b>token / iteration（引擎层）：</b>实例内部每一拍决定推进哪些请求、各自算多少 token、显存不够时抢占谁。代表：Orca、Sarathi。</li>
+      <li><b>KV block / 前缀（缓存层）：</b>哪些 KV 状态留下复用、哪些淘汰。代表：vLLM、SGLang。</li>
+      <li><b>请求 / 会话（路由层）：</b>新请求发去哪个实例、运行中能否被搬走。代表：Preble、Llumnix。</li>
+      <li><b>实例 / P-D 池（编排层）：</b>开多少实例、哪些做 prefill 哪些做 decode。代表：DistServe、Splitwise。</li>
+      <li><b>GPU / 集群 / 市场（成本层）：</b>用多少卡、哪种卡、什么成本模型。代表：Mélange、SpotServe。</li>
+    </ul>
+    
+    <h3 id="s23">2.3 总目标：在 SLO 约束下把成本压到最低</h3>
+    <p class="first">五层各服务的是同一个目标，先把它写在最前面，后面每一层的决策都加在它上面。</p>
+    <div class="callout">可以把整件事近似看成一个带约束的优化：<b>min 总成本　s.t. 尽量满足约定的 SLO</b>；或等价地，<b>在固定预算下 max goodput</b>（SLO 内的有效吞吐）。SLO 给出服务质量边界，成本优化是在这个边界附近寻找更便宜、更稳或更公平的方案。</div>
+    <p>把它拆成「决策—约束—目标」三件套，五层都能套进去：</p>
+    <ul>
+      <li><b>决策变量：</b>每层能主动控制的量。引擎层是组批与抢占，缓存层是复用与淘汰，路由层是路由与迁移，编排层是配比与扩缩容，成本层是选卡与定价。</li>
+      <li><b>约束：</b>必须满足的硬限制。最核心的是显存约束（KV 容量有限）、SLO 约束（TTFT、TPOT 等延迟要求），以及预算约束（可用 GPU 数量）。</li>
+      <li><b>目标：</b>要优化的核心量。最小化成本、最大化吞吐，或在满足 SLO 前提下最大化 goodput。这些目标常冲突（追吞吐可能伤延迟），所以调度本质上是多目标权衡。从排队论看，这一系列权衡可形式化为排队系统中的资源分配与调度问题 <a class="ref" href="#refs">Queueing and LLMs, 2025</a>。</li>
+    </ul>
+    <!-- ============================================================ PART 3 -->
+    <hr class="partline" id="part3">
+    <div class="partlabel">Part 2 · 第一层 — 引擎层（token / iteration） · 毫秒级</div>
+    <h2><span class="secn">03</span>引擎层：实例内部的排队与抢占</h2>
+    <p class="lead">引擎层是调度体系中最底层、执行频率最高的一环。当请求被分配到特定计算实例并进入本地队列后，引擎层会以极短的时间间隔（控制周期）持续进行动态评估：决定在下一次迭代（iteration）的批处理中包含哪些请求或序列组（sequence group），以及各自需要生成的 token 数量。在面临不同长度的输入输出需求、显存资源紧张以及多样的服务等级目标（SLO）时，引擎层需要客观计算各请求的执行优先级与资源分配策略，以 <em><strong>token / iteration</strong> 为基本单位</em>，精细地管理请求的执行节奏。</p>
+    <p>这一机制建立在第一部分介绍的“连续批处理”技术之上。<a class="ref" href="#refs">Orca（OSDI 2022）</a> 创新性地将调度粒度从“等待整批请求执行结束”细化为<strong>迭代级调度（iteration-level scheduling）</strong>：模型每生成一个 token，调度器即可移出已完成的请求，并补充新的请求，从而动态构建下一轮的计算批次。换句话说，<em>每生成一个 token 后都可以重新组织下一轮 batch</em>，这使系统能够在文本生成过程中进行动态资源调度、任务重排与更细粒度的批处理。</p>
+    <p>然而，仅仅依靠迭代级别的调度策略仍不足以应对复杂场景。在真实的生产引擎中，每一个计算轮次还需要解决一个关键的批处理（batching）难题：预填充阶段（prefill）通常一次性处理大量输入 token，表现为典型的计算密集型任务；而解码阶段（decode）每次仅推进少量 token，却需要持续占用宝贵的 KV 显存与显存带宽资源。如果调度器简单地将一条超长的 prefill 请求完整地塞入当前的批处理队列，那么同一批次中其他并发请求的解码过程将会遭遇长时间阻塞，从而导致每输出 token 耗时（TPOT）或 token 间耗时（TBT）指标发生剧烈抖动；相反，如果系统在资源分配时过度倾斜于保障解码过程的连贯性，那么新到达请求的首字延迟（TTFT）指标便会显著恶化。<a class="ref" href="#refs">Sarathi-Serve（OSDI 2024）</a> 所提出的 <strong>分块预填充（chunked prefill）与无停顿批处理（stall-free batching）</strong>技术便是为了应对这一挑战而诞生的代表性方案：该机制将庞大的长预填充任务切分为多个较小的块（chunk），并与解码 token 任务混合编排至同一计算轮次的预算（token budget）当中。其核心作用是<em>让 prefill 与 decode 能够更平滑地混排</em>，既提高底层批处理的填充率（fill rate），也减轻长 prefill 对 decode 任务造成的阻塞。综上所述，下文所探讨的所有排队与调度算法，都必须在有限的批处理计算预算、prefill 与 decode 的复杂混排策略，以及苛刻的 KV 显存容量约束这三大前提下进行综合考量与权衡。</p>
+
+    <div class="keyq">
+      <div class="h">本章抓住三条主线</div>
+      <ul>
+        <li><b>调度粒度：</b>从“整批请求结束后再调度”，细化为“每轮 iteration 后都可重新组批”。</li>
+        <li><b>排队策略：</b>在 FCFS、SJF/SRTF、MLFQ 与学习排序之间，寻找延迟、吞吐和公平性的平衡。</li>
+        <li><b>显存约束：</b>当 KV cache 不足时，系统还需要通过重算或换出回收显存。</li>
+      </ul>
+    </div>
+
+    <h3 id="s31">3.1 从 FCFS 到 SJF / SRTF</h3>
+    <p class="first">这一节只需抓住一个核心问题：<em>FCFS 简单公平，但容易被长请求拖慢；SJF/SRTF 想优先处理短请求，但在 LLM 中很难准确知道“短”在哪里</em>。</p>
+    <table class="summary-table">
+      <thead>
+        <tr>
+          <th>策略</th>
+          <th>基本做法</th>
+          <th>在 LLM 推理中的关键问题</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>FCFS</td>
+          <td>按请求到达顺序处理，实现简单，也较容易保证基本公平性。</td>
+          <td>长输入会带来较重的 prefill，长输出会长期占用 sequence slot 与 KV cache，后续短请求可能迟迟进不了合适的 batch，形成<b>队头阻塞</b>。</td>
+        </tr>
+        <tr>
+          <td>SJF</td>
+          <td>优先处理预计执行时间最短的请求，理论上有利于降低平均完成时间。</td>
+          <td>LLM 的输出长度通常在执行前未知，因此系统很难直接判断哪条请求最短。</td>
+        </tr>
+        <tr>
+          <td>SRTF</td>
+          <td>SJF 的抢占式版本：当新到达请求预计剩余时间更短时，可中断当前请求。</td>
+          <td>若短请求持续到达，长请求可能长期排不上，需要 aging、优先级提升或配额机制避免<b>饥饿</b>。</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>所以，引擎层调度不是简单地把 FCFS 换成 SJF/SRTF。实际系统还要同时考虑 TTFT、TPOT/TBT、吞吐、尾延迟和公平性。后面的 MLFQ、长度预测与 learning-to-rank，都是在<em>输出长度未知</em>的条件下，寻找更稳健的近似方案。</p>
+
+    <h3 id="s32">3.2 MLFQ 与 FastServe 的跳级机制（skip-join）</h3>
+    <p class="first">MLFQ 的目标是：<em>在不知道完整输出长度的情况下，仍然尽量让短请求更早完成</em>。FastServe 的改进点则是利用 LLM 中“输入长度已知”这一额外信息，避免长输入请求一开始就堵住高优先级队列。</p>
+    <table class="summary-table">
+      <thead>
+        <tr>
+          <th>机制</th>
+          <th>它怎么做</th>
+          <th>为什么适合 LLM 推理</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>经典 MLFQ</td>
+          <td>维护多个优先级队列。新请求先进入高优先级队列；如果用完时间片仍未完成，就逐步降级。</td>
+          <td>不需要提前知道请求完整长度，也能近似实现“短请求优先”。短请求通常会在高优先级队列中较快完成。</td>
+        </tr>
+        <tr>
+          <td>FastServe</td>
+          <td>将 MLFQ 用到 LLM 推理中，并结合 iteration-level preemption，在每轮生成 token 后重新选择下一批请求。</td>
+          <td>可以缓解长请求带来的队头阻塞，降低平均完成时间与尾部延迟。</td>
+        </tr>
+        <tr>
+          <td>skip-join</td>
+          <td>先根据输入长度估算首轮执行时间 <code>t_init</code>，再让请求直接进入时间片足够大的队列，而不是统一从最高优先级开始。</td>
+          <td><em>输入长度在请求到达时已知</em>，且 prefill 时间通常与输入长度相关。利用这一信息，可以减少长输入请求对高优先级队列的干扰。</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>这里的抢占是<em>调度层面的抢占</em>：暂时停止某个请求继续生成，让更高优先级的请求先进入下一轮 batch。它和 3.4 中为了释放 KV 显存而进行的状态丢弃或换出，不是同一种机制。</p>
+
+    <h3 id="s33">3.3 基于学习的排序：规避长度预测的难题</h3>
+    <p class="first">SJF/SRTF 的难点是输出长度未知。解决思路有两类：一种是直接预测“会生成多少 token”，另一种是只预测“这些请求谁更短”。后者通常更稳健，因为调度器很多时候只需要相对顺序。</p>
+    <table class="summary-table">
+      <thead>
+        <tr>
+          <th>思路</th>
+          <th>代表做法</th>
+          <th>优点与限制</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>直接预测长度</td>
+          <td>用提示让模型预估生成长度，或训练 BERT、OPT-125m 等小模型做长度预测；<a class="ref" href="#refs">TetriInfer</a>、<a class="ref" href="#refs">S³（NeurIPS 2023）</a> 都属于这一路线。</td>
+          <td>可以把长度估计用于分组、路由或资源估算；但精确预测 token 数很难，预测误差可能反过来伤害调度。</td>
+        </tr>
+        <tr>
+          <td>学习相对排序</td>
+          <td><a class="ref" href="#refs">Efficient LLM Scheduling by Learning to Rank（NeurIPS 2024）</a> 将问题从“预测具体长度”改成“预测一组请求的长短顺序”。</td>
+          <td><em>不必知道请求会生成 137 个还是 211 个 token</em>；只要大致知道谁更短，就能近似短作业优先。</td>
+        </tr>
+        <tr>
+          <td>工程启示</td>
+          <td>用便宜、带噪声但方向大体正确的信号，估计请求的长短、紧急程度或资源影响。</td>
+          <td>最终仍要交给组批器，在 token budget、KV budget 和 SLO 约束下做局部决策。</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>因此，“智能调度”并不等于完美预测未来。更实际的目标是获得一个足够有用的排序信号，再让底层调度器把它和资源约束结合起来。</p>
+
+    <h3 id="s34">3.4 显存约束下的抢占与资源回收：重算与换出</h3>
+    <p class="first">前面几节主要讨论“执行顺序”。但引擎层还有一个更硬的约束：<em><strong>KV 显存容量（KV cache）</strong></em>。decode 每生成一个 token，都会追加新的 K/V 状态；并发越高、上下文越长，KV cache 越容易成为瓶颈。</p>
+    <table class="summary-table">
+      <thead>
+        <tr>
+          <th>问题</th>
+          <th>含义</th>
+          <th>调度器需要判断什么</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>KV 不够</td>
+          <td>某一轮要继续推进的请求拿不到足够 KV block。</td>
+          <td>是否需要暂停或驱逐部分请求，把显存释放给当前更需要执行的请求。</td>
+        </tr>
+        <tr>
+          <td>显存抢占</td>
+          <td>这类 preemption 不是为了让短请求优先，而是因为显存空间不足，需要选出 victim。</td>
+          <td>抢占哪个请求代价较小，以及它的 KV 状态应该丢弃、重算，还是换出保存。</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>以 <a class="ref" href="#refs">vLLM / PagedAttention</a> 为例，被抢占请求常见的恢复方式可以概括为两类：</p>
+    <table class="summary-table">
+      <thead>
+        <tr>
+          <th>恢复方式</th>
+          <th>怎么做</th>
+          <th>代价与适用性</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>重算<br><small>recompute</small></td>
+          <td>释放被抢占请求的 KV cache。以后恢复时，把原始 prompt 和已生成 token 重新作为输入，通过 prefill 重建 KV。</td>
+          <td>多消耗 GPU 计算，端到端延迟会增加；但不占 CPU 内存，也避免 GPU-CPU 间传输大块 KV。许多场景下比换出更划算。</td>
+        </tr>
+        <tr>
+          <td>换出<br><small>swap / offload</small></td>
+          <td>把 KV cache 从 GPU 搬到 CPU 内存，恢复时再搬回 GPU。</td>
+          <td>保留了已算好的 KV，避免重算；但会占用主机内存与 PCIe / CXL 带宽，长上下文请求恢复时可能带来明显停顿。</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>因此，<em>显存抢占是引擎调度的一部分，而不是异常路径上的补丁</em>。调度器不仅要估计请求的优先级，还要考虑继续执行是否会耗尽 KV 显存、抢占会浪费多少已算状态，以及重算和换出的综合成本。实际系统通常还会通过调小 <code>max_num_seqs</code>、限制 <code>max_num_batched_tokens</code> 或增加可用 KV cache 空间，减少频繁 preemption。</p>
+
+    <div class="callout"><b>第 3 章小结：</b>引擎层的核心机制，在于在单个计算实例的边界内，利用毫秒级别的超短控制周期来实现细粒度的局部调度优化。如 Orca 将系统的调度节拍下探至 token 级别的迭代过程，而 Sarathi 则通过对超长预填充（prefill）任务的切块机制实现了与解码任务（decode）的高效混排。在策略层面，诸如 FCFS、SJF、SRTF、MLFQ 以及基于学习的排序模型（learning-to-rank）致力于解决“请求执行优先级”的排序问题，而类似于 vLLM 的显存抢占机制则负责应对“KV 显存不足时的资源重新分配”挑战。该层级在首字延迟（TTFT）、后续 token 吞吐（TPOT/TBT）、整体吞吐量、尾部延迟响应、服务公平性以及 KV 显存占用率等多个互相牵制的关键性能指标之间寻求艰难的平衡。然而，引擎层的调度存在一个天然的局限性：它的控制边界仅限于<b>已经分配至当前这台计算实例上的请求任务</b>。至于这些请求为何被分发至此、是否更应该流向邻近的其他实例，以及它们所依赖的历史 KV 缓存可能驻留于整个集群的哪台机器之上，这类全局视角的统筹规划已然超越了引擎层的处理范畴，而属于后续即将探讨的缓存管理与路由分发层级。在深入讨论路由机制之前，我们需要首先审视一种极为关键的数据状态资产——已计算完成的 KV 缓存，它既是引擎层计算付出的成果产物，也是路由层进行流量引导的核心决策依据。</div>
+
+    <!-- ============================================================ PART 4 -->
+    <hr class="partline" id="part4">
+    <div class="partlabel">Part 2 · 第二层 — 缓存层（KV block / 前缀） · 毫秒–秒</div>
+    <h2><span class="secn">04</span>缓存层：把 KV 状态当作可复用资产</h2>
+    <p class="lead">第 1 部分 1.5 节已经从单实例视角说明：相同 token 前缀的请求，其 KV 结果可以复用，从而少做一部分 prefill。本章把 KV 看成一种需要管理的状态：它要被索引、命中、淘汰；在多实例系统里，还要被记录位置、复制或迁移。缓存层管的是这些已算状态，它会影响内侧引擎能省多少计算，也会影响外侧路由该把请求发到哪里。</p>
+
+    <h3 id="s41">4.1 前缀复用与 RadixAttention</h3>
+    <p class="first">现代 LLM 工作负载里，经常会出现<strong>多个请求共享相同提示前缀</strong>的情况：同一系统提示被反复使用，多轮对话每轮都带着前几轮历史，few-shot 示例也可能在不同请求间重复。这些共享前缀的 KV cache 一旦被算过，就有机会被复用，省去重复 prefill。要复用，先要解决本地索引问题：如何在一个实例内部快速判断新请求的前缀是否已经缓存。</p>
+    <p>SGLang 提出的 <strong>RadixAttention</strong> 是代表（<a class="ref" href="#refs">SGLang / RadixAttention</a>）：它把可复用前缀组织在一棵<strong>基数树（radix tree）</strong>里。基数树是前缀树的压缩版——普通前缀树每条边只标一个 token，基数树每条边可标一段变长 token 序列，更省空间。树上的节点或边对应一段 token 序列，并关联这段序列占用的 KV block。新请求到来时，系统从树根开始匹配最长已缓存前缀：命中部分直接复用，未命中部分继续 prefill 并插入新节点。多轮对话能说明这个过程：第二轮请求可以复用「系统提示 + 第一轮历史」的缓存，只计算新一轮内容；不同会话若共享系统提示，也可以先共享同一段前缀，再保留各自后续历史。</p>
+
+    <h3 id="s42">4.2 淘汰与分布式缓存</h3>
+    <p class="first">显存有限，缓存不可能无限保留，所以要<strong>淘汰</strong>。RadixAttention 使用 <strong>LRU</strong>：空间不足时递归淘汰最久未访问的叶子节点（<a class="ref" href="#refs">SGLang / RadixAttention</a>）。这把「保留哪段 KV」变成了一个类似页面置换的问题。区别在于，KV cache 同时占用显存、影响并发，还可能在下一批请求中再次命中；因此缓存不是越多越好，系统需要在命中收益和显存压力之间取舍。</p>
+    <p>常见处理方式可以分成几类：</p>
+    <ul>
+      <li><b>本地索引与淘汰：</b>在单个实例内用基数树记录可复用前缀，用 LRU 等策略释放不常访问的 KV block（<a class="ref" href="#refs">SGLang / RadixAttention</a>）。</li>
+      <li><b>全局缓存索引：</b>在调度器或控制器侧记录「哪个实例缓存了哪些前缀」，让路由器知道可命中的位置（<a class="ref" href="#refs">Preble</a>；<a class="ref" href="#refs">Mooncake Conductor</a>）。</li>
+      <li><b>前缀亲和路由：</b>把共享前缀的请求尽量发到已有缓存的实例，但同时检查该实例是否过载（<a class="ref" href="#refs">Preble</a>；<a class="ref" href="#refs">Ray Serve</a>）。</li>
+      <li><b>热门前缀复制：</b>当某个前缀过热时，把它复制到多个实例，让缓存命中不再集中压到一台机器（<a class="ref" href="#refs">Preble</a>）。</li>
+      <li><b>事件同步与共享缓存：</b>通过 KV cache 事件或共享缓存层，让路由器看到更接近真实的缓存状态，减少「路由器以为有缓存、实际已经被淘汰」的问题（<a class="ref" href="#refs">DigitalOcean</a>）。</li>
+      <li><b>运行时迁移：</b>请求已经开始执行后，也可以把它积累的 KV cache 搬到其他实例，用来缓解负载失衡或碎片问题（<a class="ref" href="#refs">Llumnix</a>）。</li>
+    </ul>
+    <p>因此，RadixAttention 解决的是<strong>单个实例内部</strong>如何复用前缀；分布式系统还要解决缓存位置、负载状态和同步滞后的问题。一条请求该去哪里，不再只取决于哪个实例空闲，也取决于哪个实例已有可用前缀。到这一步，<b>缓存层的状态（谁缓存了什么、还能不能复用）就成了路由层的核心输入</b>。下一章 Preble 等系统讨论的，正是这个缓存命中与负载均衡之间的冲突。</p>
+
+    <div class="callout"><b>第 4 章小结：</b>KV 是需要管理的状态。在单个实例内，重点是索引、命中和淘汰；在多实例系统里，重点变成记录缓存位置、控制热门前缀、同步缓存状态，并把这些信息交给路由层。缓存能省 prefill，但也会占显存、带来负载倾斜。这个取舍是下一章路由层的主线。</div>
+
+    <!-- ============================================================ PART 5 -->
+    <hr class="partline" id="part5">
+    <div class="partlabel">Part 2 · 第三层 — 路由层（请求 / 会话） · 请求级</div>
+    <h2><span class="secn">05</span>路由层：请求落到哪、要不要搬</h2>
+    <p class="lead">这是「跨实例」真正开始的地方，也是全文的重心。引擎层和缓存层都假设请求已经在某台实例上了；路由层回答的是它<em>怎么到那台的</em>，以及落定之后能不能再搬走。要做这个决策，前提是能比较两台实例谁更忙——所以本章先讲度量，再讲怎么发（负载感知、前缀亲和），然后讲落错了怎么补救（迁移），最后用理论给这些做法划一条最优的标尺，并点出贯穿全章的核心矛盾。</p>
+
+    <h3 id="s51">5.1 怎么度量一个实例「忙不忙」</h3>
+    <p class="first">路由器要做的第一件事，是把不同实例的状态压成一个可比较的判断：谁更适合接下这条新请求。单个指标通常都不够，常见信号可以先按下面这张表理解。</p>
+    <table class="summary-table">
+      <thead>
+        <tr>
+          <th>指标</th>
+          <th>主要反映什么</th>
+          <th>优点</th>
+          <th>局限</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>等待队列 / pending 请求数</td>
+          <td>当前有多少请求还没被实例消化。</td>
+          <td>最容易采集，能快速反映拥塞。</td>
+          <td>不区分短请求和 128K 长上下文请求，容易低估长请求压力。</td>
+        </tr>
+        <tr>
+          <td>pending token / model units</td>
+          <td>队列里还剩多少 token 级工作量，或折算后的模型工作量。</td>
+          <td>比“请求条数”更接近真实成本，适合长度差异大的流量（<a class="ref" href="#refs">Databricks Model Units, 2026</a>）。</td>
+          <td>输出长度未知，只能估计；估计偏差会传导到路由决策。</td>
+        </tr>
+        <tr>
+          <td>KV cache 利用率</td>
+          <td>实例显存是否紧张，剩余 KV block 是否足够。</td>
+          <td>显存是 LLM 推理的硬约束；vLLM Router、llm-d、Endpoint Picker 等都会采集这类信号（<a class="ref" href="#refs">Endpoint Picker</a>）。</td>
+          <td>只能说明“空间紧不紧”，不能直接说明还要跑多久、是否会继续增长。</td>
+        </tr>
+        <tr>
+          <td>运行中 batch size / 在跑请求数</td>
+          <td>当前实例正在并发执行多少请求。</td>
+          <td>能反映即时干扰和 batch 形态。</td>
+          <td>同样不区分请求长度；大 batch 不一定等于高负载，小 batch 也可能被长上下文拖慢。</td>
+        </tr>
+        <tr>
+          <td>预计等待时间 / 预测延迟</td>
+          <td>如果新请求落到这里，大概要等多久、每步会多慢。</td>
+          <td>把异构状态统一到“时间”标尺，便于和 SLO 对齐（如 PRISM / NexusSched，<a class="ref" href="#refs">arXiv:2509.23384</a>）。</td>
+          <td>需要模型或在线校准；硬件、batch 形态、输出长度变化都会影响准确性。</td>
+        </tr>
+        <tr>
+          <td>前缀缓存命中率 / LoRA locality</td>
+          <td>请求落到该实例后，能否复用已有 KV 或已加载 adapter。</td>
+          <td>能减少重复 prefill 或加载开销，是前缀亲和路由的基础。</td>
+          <td>只追求命中会制造热点，需要和负载信号一起看。</td>
+        </tr>
+        <tr>
+          <td>GPU 利用率</td>
+          <td>粗粒度硬件忙碌程度。</td>
+          <td>采集方便，适合做背景监控。</td>
+          <td>不适合作为主要路由分数：Decode 阶段可能长期看起来很忙，却区分不了排队、显存和长度压力（<a class="ref" href="#refs">Kossmann et al., 2024</a>）。</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>实际系统通常会把这些信号合成一个“负载分”：简单做法是线性加权，例如 SAL 一类策略；更复杂的做法会把请求长度、相互干扰或预测延迟折算进去（<a class="ref" href="#refs">Patke et al., EuroMLSys '25</a>；<a class="ref" href="#refs">arXiv:2509.23384</a>）。趋势很明显：路由判断正在从“数请求”走向“估算 token 级影响”和“预测时间延迟”。</p>
+    <p>还要注意，路由器看到的状态永远有滞后。指标是过去快照，缓存视图也可能和引擎真实状态不一致，所以系统要么用 P2C 这类方法降低羊群效应，要么用预测式路由估计前瞻状态，要么通过 KV cache 事件同步让路由器看到更新的缓存状态（<a class="ref" href="#refs">Block</a>；<a class="ref" href="#refs">DigitalOcean, 2026</a>）。</p>
+
+    <h3 id="s52">5.2 负载感知路由</h3>
+    <p class="first">能比较负载之后，最基础的路由沿用传统分布式系统的负载均衡思想，只根据负载状态决策，由简到繁有四种：</p>
+    <ul>
+      <li><b>轮询（Round-Robin）：</b>按顺序依次分给各实例，隐含假设「每条请求开销相同」。这在 LLM 下不成立——输入/输出长度差异巨大，轮询会把超长请求和短请求等同对待，导致负载严重倾斜。</li>
+      <li><b>最少请求数 / 最少连接（Least-Request / Least-Connection）：</b>送给当前排队请求数最少的实例。比轮询前进一步，但「请求条数」是有偏指标（见 5.1 表格）——5 条短请求和 5 条含超长上下文的请求被判为同等繁忙。</li>
+      <li><b>KV cache 利用率感知：</b>送给显存占用率最低（或剩余物理块最多）的实例。由于显存是 LLM 推理的硬约束，它比请求条数更能反映真实紧张程度。开源的 vLLM Router、llm-d、Gateway API Inference Extension 的 endpoint picker 都采集每个 worker 的 KV 利用率、排队长度来选目标（<a class="ref" href="#refs">Endpoint Picker</a>）。</li>
+      <li><b>两选一（Power-of-Two-Choices）：</b>不扫描全部实例，随机抽两个、送给负载较轻的那个。它规避「羊群效应」——若总把请求送给当前全局最空的实例，大量请求会同时涌向同一目标、等落地时该实例已过载（见 5.1 对滞后状态的讨论）。随机抽两个再择优，能用极低代价把负载在概率意义上摊匀，是分布式负载均衡的经典结论（<a class="ref" href="#refs">P2C, 2001</a>）。TetriInfer 派发到解码实例时即用 power-of-two：先随机选两个资源足够的实例，再选预计干扰最小的（<a class="ref" href="#refs">TetriInfer</a>）。</li>
+    </ul>
+    <p>负载感知路由的共同局限是：主要看「实例有多忙」，很少看「实例上已经缓存了什么」。在有大量共享前缀的工作负载下，这会错失复用机会。把缓存层（第 4 章）的状态纳入路由，就是下面前缀亲和路由要做的事。</p>
+
+    <h3 id="s53">5.3 前缀亲和路由：Preble 的 E2 算法</h3>
+    <p class="first">第 4 章讲的是单实例内部如何复用前缀；到了分布式系统，问题变成：<strong>请求该发到哪台实例，才能既命中已有 KV，又不把热门前缀压到一台机器上</strong>。Preble（<a class="ref" href="#refs">ICLR 2025</a>）把这个矛盾概括得很直接：一味追求缓存亲和会制造热点，一味追求负载均衡又会打散共享前缀。</p>
+    <p>Preble 的 E2（Exploitation + Exploration）可以简化理解成一条规则：<strong>复用收益大，就偏向已有缓存；复用收益小，就偏向轻载实例</strong>。调度器先用全局基数树查新请求能命中多长前缀；如果已缓存前缀很长、能省下大量 prefill，就把请求发到缓存最长匹配前缀的实例；如果未命中部分更多，说明亲和收益有限，就按提示感知负载选择更空的实例。这个负载不是简单数请求，而是把近期计算量、新请求成本、可能的 KV 淘汰代价一起估进去。</p>
+    <p>因此，Preble 的贡献不在于“永远命中缓存”，而在于把缓存收益和负载代价放进同一个路由判断里。它还会通过后续请求重定向和热门前缀复制来缓解热点，但它仍主要是在<strong>请求入口处</strong>做选择：一旦请求落到实例上，运行中是否还能换地方，就进入下一节的迁移问题。</p>
+
+    <div class="callout"><b>路由的一个局限——「派发即锁定」：</b>「先路由、再各自排队」之所以流行，是因为它把一个耦合问题拆成两个更容易处理的子问题，工程上简单、可扩展。但它有一个重要假设：<strong>请求一旦被路由到某实例，就基本留在该实例上直到处理完成</strong>。这会带来两个问题：其一，路由是请求落定那一刻、基于当时状态做的一次性决策，若送到一个随后变忙的实例，补救空间很小；其二，运行一段时间后各实例负载可能偏离最初均衡，过载实例里的请求不一定能转移到空闲实例。Preble 的事后再平衡说明，仅靠初始路由很难处理动态失衡。进一步放松「派发即锁定」、让请求运行中仍能在实例间流动，就是 5.4（系统侧迁移）和 5.5（理论侧联合建模）的出发点。</div>
+
+    <h3 id="s54">5.4 运行时迁移：Llumnix（系统侧）</h3>
+    <p class="first"><strong>问题：</strong>负载感知和前缀亲和路由都发生在请求到达时，但路由决策依赖的是当时的负载与缓存快照。由于输出长度不可预测、KV cache 会持续增长、实例内部排队状态也会变化，初始分发可能在运行一段时间后变得不合适：某个实例逐渐过载，另一实例变空；某些长请求造成显存压力或碎片；高优先级请求到来时，当前实例内又缺少可用空间。若请求一旦派发就固定在原实例上，这类动态失衡只能被动等待请求结束。</p>
+    <p><strong>解决方法：</strong>Llumnix（<a class="ref" href="#refs">OSDI 2024</a>）代表的是运行时迁移思路：允许已经开始执行的请求从一个实例转移到另一个实例。迁移的核心状态是该请求已经积累的 <strong>KV cache</strong>，以及必要的执行元数据。这样，调度器可以把部分请求从过载实例迁出，或为高优先级请求、长上下文请求、碎片整理等目标重新分配实例资源。对路由层来说，迁移提供的是一种事后纠偏能力：初始路由不再是唯一一次决策。</p>
+    <p><strong>引入代价：</strong>迁移不是免费的。KV cache 可能很大，跨实例传输会消耗网络带宽和目标实例显存；迁移过程中还要保证源实例、目标实例和调度器之间的状态一致；如果迁移触发过于频繁，额外通信和协调开销可能抵消负载均衡收益。因此，运行时迁移更适合作为处理明显失衡、优先级隔离或显存碎片问题的补救机制，而不是替代初始路由策略。</p>
+    <div class="callout"><b>5.4 小结：</b>运行时迁移解决的是“初始路由之后状态变化怎么办”。它通过迁移正在执行的请求来补救路由错误和动态负载倾斜，提升跨实例再平衡能力；代价是 KV cache 传输、显存占用、协议协调和网络开销。因此，它应被视为路由层的运行时纠偏机制。</div>
+
+    <h3 id="s55">5.5 理论标尺：最优边界与稳定性（理论侧）</h3>
+    <p class="first">前面的负载路由、前缀亲和和运行时迁移，它们回答“应该怎么做”，但还需要一个更基础的问题：<strong>什么情况下系统能稳定运行，什么策略接近最优，哪些约束会让看似合理的策略失效</strong>。</p>
+    <p>这里需要两个概念。<strong>稳定</strong>表示系统能长期消化到达的请求，队列不会无限增长；<strong>吞吐最优</strong>表示一个算法能在理论上可稳定的负载范围内保持稳定。</p>
+    <table class="summary-table">
+      <thead>
+        <tr>
+          <th>理论问题</th>
+          <th>代表工作</th>
+          <th>核心结论</th>
+          <th>对路由层的启发</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>单实例最多能处理多少负载？</td>
+          <td><a class="ref" href="#refs">Throughput-Optimal Scheduling</a><br><small>arXiv 2504.07347</small></td>
+          <td>在其模型假设下，work-conserving 策略可以达到吞吐最优。也就是只要有可执行的 token，就尽量填满每轮 batch 的 token budget。</td>
+          <td>实例内部不能长期空转；但单个实例“忙”不等于全局最优，多节点或复杂工作流仍需要全局协调。</td>
+        </tr>
+        <tr>
+          <td>路由和实例内部调度能否一起建模？</td>
+          <td><a class="ref" href="#refs">RAD / SLAI</a><br><small>arXiv 2508.01002</small></td>
+          <td>把路由、batch 形态、prefill/decode 比例和 SLO 放到同一框架里分析，提出 RAD / SLAI 这类资源感知调度方法。</td>
+          <td>路由器不能只看“哪个实例队列短”，还要考虑请求落地后会怎样影响该实例的组批、TTFT 和 TBT。</td>
+        </tr>
+        <tr>
+          <td>KV cache 持续增长会怎样改变稳定性？</td>
+          <td><a class="ref" href="#refs">WAIT / Nested WAIT</a><br><small>arXiv 2504.11320</small></td>
+          <td>即使平均显存看似足够，错误的准入和组批也可能让 KV cache 同时增长并触发驱逐。阈值式准入可以把系统维持在更稳定的状态。</td>
+          <td>“有空位就塞请求”不一定正确；路由和调度需要为未来 KV 增长保留余量，避免把显存压力推到后续阶段。</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="callout"><b>5.5 小结：</b>理论部分的作用，是把路由层从经验规则提升到可分析的问题：到达率多大时系统还能稳定，什么调度原则能接近吞吐边界，显存增长和 SLO 约束会怎样改变最优策略。它不直接给出生产系统的完整实现，但提供了评价路由、迁移和组批策略的标尺。</div>
+
+    <h3 id="s56">5.6 核心矛盾：缓存亲和 vs 负载均衡</h3>
+    <p class="first">把路由层合起来看，核心矛盾很清楚：<strong>缓存亲和性（Cache Affinity）</strong>希望把具有相同前缀的请求发往同一节点，以复用 KV Cache；<strong>负载均衡（Load Balancing）</strong>希望把请求分散到空闲节点，避免排队。二者经常相互拉扯——这也是为什么缓存层（第 4 章）和路由层必须连起来看。Mooncake Conductor、Preble、DualMap 等系统，都在尝试通过路由、迁移或缓存层设计，在缓存命中率与集群负载之间找折中。</p>
+    <div class="callout">综合本章，路由层可以看成一个<b>跨实例动态再平衡过程</b>：度量负载是前提，路由决定初始「落点」，缓存亲和与负载均衡在落点上相互拉扯，迁移提供事后调整的能力，理论模型帮助说明这些策略大致离最优边界有多远。但到目前为止，我们一直假定<b>实例的数量和分工是给定的</b>。下一章上一层：这些实例本身从哪来、该开多少、怎么分工——这是编排层的事。</div>
+
+    <!-- ============================================================ PART 6 -->
+    <hr class="partline" id="part6">
+    <div class="partlabel">Part 2 · 第四层 — 编排层（实例 / P-D 池） · 秒–分钟</div>
+    <h2><span class="secn">06</span>编排层：开多少实例、怎么切 P/D</h2>
+    <p class="lead">路由层在既有实例集合内选择目标；编排层决定实例集合的规模与分工。它的控制周期通常慢于路由层（秒到分钟），但会约束路由层可选择的资源空间：实例总数、prefill/decode 实例比例、扩缩容时机等均由这一层决定。本章先讨论改变实例分工的 PD 分离，再讨论容量配置与弹性扩缩容。</p>
+
+    <h3 id="s61">6.1 PD 分离</h3>
+    <p class="first">一次 LLM 推理通常包含 <strong>Prefill（预填充）</strong> 与 <strong>Decode（解码）</strong> 两个阶段。Prefill 处理完整输入提示，生成提示 token 的 KV cache，并产生第一个输出 token；由于可并行处理大量输入 token，它通常更接近计算密集型工作负载，主要影响 <strong>TTFT（首 token 延迟）</strong>。Decode 在已有 KV cache 基础上逐 token 生成后续输出；每一步的新计算量较小，但需要持续读取模型权重和历史 KV，通常更受显存带宽与 KV 容量约束，主要影响 <strong>TPOT/TBT（每个输出 token 的间隔时间）</strong>。</p>
+    <p>将 prefill 与 decode 放在同一实例时，两阶段共享 GPU 资源、batch 预算和并行配置。长输入的 prefill 会占用较多计算资源，可能增加同实例 decode 的排队或步进延迟；若为降低 decode 延迟而限制 prefill，又会增加 TTFT。因此，同实例执行结构会把 TTFT 与 TPOT 的优化耦合在同一组资源约束下。</p>
+    <p><strong>PD 分离（Prefill-Decode Disaggregation）</strong>将 prefill 与 decode 放到不同实例池处理。一条请求先在 prefill 实例完成提示处理、生成第一个 token 和 KV cache，再将必要的 KV 状态传输到 decode 实例，由后者继续生成后续 token。该结构打破了请求全程停留在单一实例的假设，将阶段分工提升为跨实例编排问题。其主要作用是降低两阶段的资源干扰，允许 prefill 与 decode 实例分别配置数量、并行策略和 batch 策略，并使系统能够根据输入长度、输出长度和 SLO 对两类资源独立调节。<a class="ref" href="#refs">DistServe（OSDI 2024）</a> 和 <a class="ref" href="#refs">Splitwise（ISCA 2024）</a> 是这一方向的代表工作，Splitwise 在架构上维护 prefill 池、decode 池和混合池，并按当前负载划分 GPU 资源。</p>
+    <p>PD 分离引入新的 <strong>placement（放置）</strong> 问题：prefill/decode 实例各配置多少、采用何种并行策略、在物理集群上如何部署。DistServe 将优化目标设为<strong>最大化每 GPU 的 goodput</strong>，即在满足 SLO 前提下完成的请求速率。其方法是枚举显存容量内可行的张量并行与流水线并行配置，用模拟器估计每种配置的 goodput，再通过搜索确定满足 SLO 的最大请求速率。物理放置还需考虑 KV cache 的传输带宽：当跨节点网络带宽充足时，prefill 与 decode 实例可跨节点组合；当跨节点带宽受限时，系统倾向将相关实例放在同一节点或高速互连范围内。DistServe 还支持周期性重规划，根据近期到达率、输入长度和输出长度变化更新 placement。</p>
+    <div class="callout"><b>PD 分离的代价：</b>其一，若 prefill/decode 按固定比例静态划分，系统难以适应负载波动，可能出现一类实例空闲而另一类实例排队的状态，这对应 6.2 的动态配比问题；其二，KV cache 显存池被拆分到不同实例池后，有效缓存容量可能下降，从而降低前缀缓存命中率并增加重复计算（<a class="ref" href="#refs">Splitwise</a>）。后续方向包括运行时调整 PD 配比、在单 GPU 内动态划分 prefill 与 decode 资源（Nexus），以及将 PD 分离与运行时迁移结合（WindServe）。因此，PD 分离更适合作为一种可调的调度状态，而不是固定的部署形态。</div>
+
+    <h3 id="s62">6.2 容量配置：配多少 Prefill / 多少 Decode 实例 <span class="tag" style="font-family:var(--mono);font-size:11px;color:var(--faint)">骨架</span></h3>
+    <div class="skeleton">
+      <span class="sklabel">待展开 · 容量规划</span>
+      <div class="keyq">
+        <div class="h">核心问题</div>
+        <ul>
+          <li>分离架构下 P 池与 D 池的比例怎么定？随负载的输入/输出长度分布而变。</li>
+          <li>给定到达率与 SLO，最少要多少实例？如何留余量应对潮汐峰值。</li>
+          <li>这是路由层「在固定资源里调度」之上的「决定资源有多少」——二者构成一个外层优化。</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3 id="s63">6.3 弹性扩缩容与冷启动 <span class="tag" style="font-family:var(--mono);font-size:11px;color:var(--faint)">骨架</span></h3>
+    <div class="skeleton">
+      <span class="sklabel">待展开 · 弹性资源</span>
+      <div class="keyq">
+        <div class="h">核心问题</div>
+        <ul>
+          <li>潮汐流量到来时，扩容信号看什么？排队长度、TTFT 违约风险、KV 利用率，还是预测到达率？</li>
+          <li>Serverless 场景的冷启动：模型加载几十秒，如何缩短？</li>
+          <li>缩容时如何避免把仍有长请求或高价值 KV Cache 的实例过早关掉？</li>
+        </ul>
+      </div>
+      <div class="lit">
+        <div class="item"><div class="t"><a href="https://www.usenix.org/conference/osdi24/presentation/fu" target="_blank">ServerlessLLM</a><span class="v">OSDI 2024 · Cold Start, Multi-tier Checkpoint</span></div><div class="d">利用 GPU 闲置存储/内存加速模型加载，结合实时迁移避免中断，优化冷启动延迟。</div></div>
+      </div>
+    </div>
+
+    <div class="callout"><b>第 6 章小结：</b>编排层在比路由层更慢的时间尺度上调整实例的分工和数量：PD 分离决定阶段分工，配比与扩缩容决定资源规模。它为路由层划定可用资源边界。下一层进一步讨论这些实例所依赖的硬件供给与经济约束。</div>
+
+    <!-- ============================================================ PART 7 -->
+    <hr class="partline" id="part7">
+    <div class="partlabel">Part 2 · 第五层 — 成本层（GPU / 集群 / 市场） · 小时–天</div>
+    <h2><span class="secn">07</span>成本层：用什么硬件、按什么经济约束</h2>
+    <p class="lead">成本层是控制周期最慢的一层。前面四层默认实例运行在给定 GPU 与预算约束下；成本层则决定这些约束本身：使用多少 GPU、选择何种 GPU、是否使用可抢占实例、算力来自自有集群还是外部市场、多租户之间如何分配资源，以及价格信号能否调节高峰需求。回到 2.3 的总目标——<b>min 成本 s.t. SLO</b>——这一层直接作用于成本项及其约束条件。</p>
+
+    <h3 id="s71">7.1 异构 GPU 配置与成本优化：Mélange <span class="tag" style="font-family:var(--mono);font-size:11px;color:var(--faint)">骨架</span></h3>
+    <div class="skeleton">
+      <span class="sklabel">待展开 · 异构资源</span>
+      <div class="keyq">
+        <div class="h">核心问题</div>
+        <ul>
+          <li>不同型号 GPU 的性价比随「请求大小 / 到达率 / SLO」而变，如何组合异构 GPU 以降低总成本？</li>
+          <li>Prefill 更吃算力、Decode 更吃带宽时，是否应该把不同阶段放在不同卡型上？</li>
+        </ul>
+      </div>
+      <div class="lit">
+        <div class="item"><div class="t"><a href="https://arxiv.org/abs/2404.14527" target="_blank">Mélange</a><span class="v">arXiv 2024 · Heterogeneous GPU Allocation</span></div><div class="d">把 GPU 分配建成「成本感知装箱问题」，按请求大小/到达率/SLO 自动导航异构 GPU 定价空间，最高省 77% 成本。</div></div>
+      </div>
+    </div>
+
+    <h3 id="s72">7.2 Spot / preemptible：低成本资源与容错 <span class="tag" style="font-family:var(--mono);font-size:11px;color:var(--faint)">骨架</span></h3>
+    <div class="skeleton">
+      <span class="sklabel">待展开 · 低成本但不稳定的资源</span>
+      <div class="keyq">
+        <div class="h">核心问题</div>
+        <ul>
+          <li>使用低成本竞价（spot）实例时，被回收后如何保留执行进度并满足 SLO？</li>
+          <li>哪些请求适合放到 spot，哪些必须留在稳定实例？这本质是成本、风险和 SLO 的联合优化。</li>
+        </ul>
+      </div>
+      <div class="lit">
+        <div class="item"><div class="t"><a href="https://arxiv.org/abs/2311.15566" target="_blank">SpotServe</a><span class="v">ASPLOS 2024 · Spot Instances, Token-level Recovery</span></div><div class="d">利用廉价竞价实例，被回收时做 token 级状态迁移，动态调整并行策略保 SLO。</div></div>
+      </div>
+    </div>
+
+    <h3 id="s73">7.3 算力市场与去中心化供给 <span class="tag" style="font-family:var(--mono);font-size:11px;color:var(--faint)">骨架</span></h3>
+    <p class="first">前面默认所有 GPU 都处于统一控制平面之下；在算力市场和去中心化供给场景中，资源可能来自第三方闲置 GPU、P2P GPU 市场或跨数据中心网络。新的约束包括节点可用性不稳定、参与者目标不完全一致，以及调度器对外部资源缺少直接控制权。</p>
+    <div class="skeleton">
+      <span class="sklabel">待展开 · 业界算力众包平台调研</span>
+      <div class="keyq">
+        <div class="h">调研维度</div>
+        <ul>
+          <li>撮合/调度机制：如何把分散的、可靠性参差的 GPU 聚合成可用算力池？定价是固定还是供需浮动？</li>
+          <li>可靠性与容错：节点随时掉线，推理如何不中断？</li>
+          <li>对照「中心化云」：成本、延迟、可控性各自的取舍。</li>
+        </ul>
+      </div>
+      <div class="lit">
+        <div class="item"><div class="t"><a href="https://vast.ai/" target="_blank">Vast.ai</a><span class="v">业界 · P2P GPU 市场</span></div><div class="d">点对点市场，个人与数据中心出租闲置算力，价格随供需浮动，成本极具竞争力。</div></div>
+        <div class="item"><div class="t"><a href="https://akash.network/" target="_blank">Akash Network / AkashML</a><span class="v">业界 · 去中心化 Supercloud</span></div><div class="d">聚合全球闲置算力；AkashML 提供托管推理，路由到 80+ 数据中心，号称省 70–85% 成本、亚 200ms 响应。</div></div>
+        <div class="item"><div class="t"><a href="https://io.net/" target="_blank">io.net</a><span class="v">业界 · "Internet of GPUs"</span></div><div class="d">聚合数据中心、矿工、其它去中心网络的算力，两分钟内拉起分布式 GPU 集群。</div></div>
+      </div>
+    </div>
+    <div class="skeleton">
+      <span class="sklabel">待展开 · 去中心化推理机制</span>
+      <div class="keyq">
+        <div class="h">核心问题</div>
+        <ul>
+          <li>把一个大模型按层拆到全球消费级设备上，如何发现节点、串起流水线？</li>
+          <li>设备随时掉线，容错推理算法怎么保证不中断？吞吐 vs 延迟的取舍。</li>
+        </ul>
+      </div>
+      <div class="lit">
+        <div class="item"><div class="t"><a href="https://research.yandex.com/blog/petals-decentralized-inference-and-finetuning-of-large-language-models" target="_blank">Petals</a><span class="v">学术/开源 · BitTorrent-style 推理</span></div><div class="d">把模型按层切块分散到全球消费级设备，DHT 发现 + 容错推理算法应对掉线；延迟优于 offloading 3–25×。是「去中心化推理」最接近学术化的范例。</div></div>
+      </div>
+    </div>
+    <div class="skeleton">
+      <span class="sklabel">待展开 · 学术界分布式调度文献</span>
+      <div class="keyq">
+        <div class="h">梳理线索</div>
+        <ul>
+          <li>地理分布 / 跨数据中心调度：带宽与延迟异质下的请求路由与模型切分。</li>
+          <li>大集群（数千卡）vs 小集群（实验室级）调度策略的差异与可迁移性。</li>
+          <li>与业界平台的对照：学术界更关注容错算法、激励相容、隐私/可信执行。</li>
+          <li>待补：去中心化训练（如 DiLoCo / OpenDiLoCo / Prime Intellect 系）对调度的启示。</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout">去中心化引入了两个自有集群较少暴露的新约束：<b>容错</b>（外部节点可靠性有限）与<b>激励</b>（参与者具有独立目标）。前者需要系统层面的故障检测、迁移与恢复机制；后者需要通过价格、规则和合约设计使个体行为与系统目标保持一致。</div>
+
+    <h3 id="s74">7.4 高峰时调节接入的请求量 <span class="tag" style="font-family:var(--mono);font-size:11px;color:var(--faint)">骨架</span></h3>
+    <p class="first">7.1–7.3 讲的是加机器、换便宜卡、买外部算力。还有一种做法：<b>算力已经顶满、短时间加不出实例时，少让一部分请求在高峰进来</b>——把流量挪到低谷，或挪到可以等的通道。常见做法包括：实时 API 临时涨价、新请求进低价慢队列、引导用户改走批处理 endpoint（几小时出结果、单价更低）。定价和产品档位在这里的作用，就是让用户在高峰少打实时 API、多走慢通道或改到夜里再跑。</p>
+    <div class="skeleton">
+      <span class="sklabel">待展开 · 价格与产品档位</span>
+      <div class="keyq">
+        <div class="h">核心问题</div>
+        <ul>
+          <li>GPU 已满、排队变长时：除了扩容，能否靠「实时 API 涨价 + 批处理 API 维持低价」让用户自己少用实时通道？</li>
+          <li>月费+超量按 token 计费、企业年承诺用量、纯按次 API——分别会挡住哪类用户在高峰打点？</li>
+          <li>同一模型做三档：贵档保 TTFT、中档可排队、便宜档只走离线批处理——能否把白天尖峰摊到夜里？</li>
+        </ul>
+      </div>
+      <div class="lit">
+        <div class="item"><div class="t"><a href="https://www.tse-fr.eu/sites/default/files/TSE/documents/doc/wp/2025/wp_tse_1670.pdf" target="_blank">Menu Pricing of Large Language Models</a><span class="v">TSE WP 1670 / Cowles 2025</span></div><div class="d">垄断卖方以产品菜单提供多版本 LLM，最优定价取决于 token 分配是否可契约化、用户是否有规模约束。</div></div>
+        <div class="item"><div class="t"><a href="https://arxiv.org/abs/2502.07736" target="_blank">The Economics of Large Language Models</a><span class="v">EC 2025 (ACM)</span></div><div class="d">用两部定价、规模约束和 token 分配解释订阅制、承诺消费和 API 线性计价。</div></div>
+      </div>
+    </div>
+
+    <h3 id="s75">7.5 公平、定价与成本博弈 <span class="tag" style="font-family:var(--mono);font-size:11px;color:var(--faint)">骨架</span></h3>
+    <div class="skeleton">
+      <span class="sklabel">待展开 · 服务公平性</span>
+      <div class="keyq">
+        <div class="h">核心问题</div>
+        <ul>
+          <li>多租户共享一个推理服务时，如何防止「重度用户饿死轻度用户」？</li>
+          <li>处理成本随输入/输出 token 变化、服务器容量动态波动、输出长度未知——公平如何定义与实现？</li>
+        </ul>
+      </div>
+      <div class="lit">
+        <div class="item"><div class="t"><a href="https://arxiv.org/abs/2401.00588" target="_blank">Fairness in Serving LLMs (VTC)</a><span class="v">OSDI 2024 · Virtual Token Counter</span></div><div class="d">基于输入/输出 token 成本定义公平（成本函数 Cost = w_in·L_in + w_out·L_out，业界常取 w_in=1, w_out=2）；优先服务累计获得服务最少的客户端，防饥饿，并证明两个 backlog 客户间服务差距有 2× 紧上界。</div></div>
+      </div>
+    </div>
+    <div class="skeleton">
+      <span class="sklabel">待展开 · 把成本写进调度目标</span>
+      <div class="keyq">
+        <div class="h">核心问题</div>
+        <ul>
+          <li>把「成本/收益」直接写进调度目标：预测 API 时长与内存占用，动态选择保留/丢弃/交换 KV Cache 策略。</li>
+          <li>SLA 感知的统一资源池：交互式与批处理任务混跑，动态调优先级，既保低延迟又不饿死批任务。</li>
+        </ul>
+      </div>
+      <div class="lit">
+        <div class="item"><div class="t"><a href="https://arxiv.org/abs/2404.16283" target="_blank">LMAPS / API-serving (Preserve-Discard-Swap)</a><span class="v">arXiv 2024/2025</span></div><div class="d">成本博弈调度：预测 API 调用时长与内存占用，动态选择保留/丢弃/交换 KV Cache 策略。链接待核实。</div></div>
+        <div class="item"><div class="t"><a href="https://arxiv.org/abs/2502.14617" target="_blank">SAGEServe</a><span class="v">arXiv 2025 · SLA-aware, Interactive vs Batch</span></div><div class="d">维护统一资源池，按 SLA 动态调优先级，保交互低延迟且不饿死批任务。链接待核实。</div></div>
+      </div>
+    </div>
+    <div class="callout"><b>收束——五层串成一条线：</b>引擎层用批处理调度 token，缓存层把 KV 变成可复用资产，路由层用路由与迁移调度请求，编排层用配比与扩缩容调度实例，成本层用硬件、市场与价格调度供给。它们不是五个独立话题，而是同一个「在 SLO 约束下降低成本」的问题，在 token → KV → 请求 → 实例 → 市场这串逐渐增大的单位、和毫秒到天这串逐渐变慢的时间尺度上的切面。由于状态空间和决策延迟会迅速增大，目前尚无公认系统用单一优化器同时求解五层决策；生产系统通常采用分层控制、局部近似和周期性重规划。</div>
+    <!-- ============================================================ 附录 -->
+    <hr class="partline" id="refs">
+    <div class="partlabel">附录</div>
+    <h2><span class="secn">★</span>文献清单（带链接）</h2>
+    <p class="lead">按本文逻辑链分组。标「待核实」的链接是根据题录推断，正式引用前请再核对。</p>
+
+    <h3>问题定义与概览</h3>
+    <div class="lit">
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2504.19720" target="_blank">Taming the Titans: A Survey of Efficient LLM Inference Serving</a><span class="v">arXiv 2025</span></div><div class="d">大语言模型高效推理服务的全面综述。</div></div>
+      <div class="item"><div class="t"><a href="https://www.techrxiv.org/doi/10.36227/techrxiv.176238087.79673350" target="_blank">LLM Inference Scheduling: A Survey of Techniques, Frameworks, and Trade-offs</a><span class="v">TechRxiv 2025</span></div><div class="d">LLM 推理调度领域的全面综述。</div></div>
+      <div class="item"><div class="t"><a href="https://ennanzhai.github.io/pub/sosp25-aegaeon.pdf" target="_blank">Aegaeon: Effective GPU Pooling for Concurrent LLM Serving on the Market</a><span class="v">SOSP 2025</span></div><div class="d">指出细粒度调度实时求最优不可处理，依赖启发式策略难以平衡多目标。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2401.11181" target="_blank">Inference without Interference: Disaggregate LLM Inference for Mixed Downstream Workloads (TetriInfer)</a><span class="v">arXiv 2024</span></div><div class="d">使用小型模型预测输出长度以避开解码实例的调度热点。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2603.15202" target="_blank">LMetric: Simple is Better — Multiplication May Be All You Need for LLM Request Scheduling</a><span class="v">arXiv 2026</span></div><div class="d">指出单纯看缓存命中指标容易把请求过度偏向有缓存的实例从而损害负载均衡。</div></div>
+      <div class="item"><div class="t"><a href="https://gateway-api.sigs.k8s.io/geps/gep-3020/" target="_blank">Gateway API Inference Extension (Endpoint Picker)</a><span class="v">K8s Gateway API 2026</span></div><div class="d">同时采集 KV Cache 利用率和排队长度等信息选择最优副本的业界工程实践。</div></div>
+    </div>
+
+    <h3>单卡背景 · 引擎层（批处理 / 排队）</h3>
+    <div class="lit">
+      <div class="item"><div class="t"><a href="https://www.usenix.org/conference/osdi22/presentation/yu" target="_blank">Orca: A Distributed Serving System for Transformer-Based Generative Models</a><span class="v">OSDI 2022</span></div><div class="d">Iteration-level / continuous batching 的起点。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2309.06180" target="_blank">Efficient Memory Management for LLM Serving with PagedAttention (vLLM)</a><span class="v">SOSP 2023</span></div><div class="d">PagedAttention：把虚拟内存分页引入 KV Cache。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2403.02310" target="_blank">Taming Throughput-Latency Tradeoff with Sarathi-Serve</a><span class="v">OSDI 2024</span></div><div class="d">Chunked Prefill / stall-free batching。</div></div>
+    </div>
+
+    <h3>路由层 · 度量 / 路由 / 缓存亲和</h3>
+    <div class="lit">
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2410.17840" target="_blank">Is the GPU Half-Empty or Half-Full? Practical Scheduling Techniques for LLMs (SAL)</a><span class="v">arXiv 2024</span></div><div class="d">指出 GPU 利用率不适合作为负载打分，提出静态线性加权的 SAL 策略。</div></div>
+      <div class="item"><div class="t"><a href="https://doi.org/10.1145/3721146.3721947" target="_blank">Performance Aware LLM Load Balancer for Mixed Workloads</a><span class="v">EuroMLSys 2025</span></div><div class="d">影响感知打分：将请求长度与对在跑请求的干扰折进惩罚项。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2407.00023" target="_blank">Preble: Efficient Distributed Prompt Scheduling for LLM Serving</a><span class="v">ICLR 2025</span></div><div class="d">全局基数树跟踪共享前缀，E2（利用+探索）算法在缓存亲和与负载均衡间逐请求权衡。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2312.07104" target="_blank">SGLang: Efficient Execution of Structured Language Model Programs (RadixAttention)</a><span class="v">NeurIPS 2024</span></div><div class="d">用基数树（radix tree）保留并复用前缀 KV cache，LRU 淘汰，是前缀亲和的单卡基础。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2602.06502" target="_blank">DualMap: Enabling Both Cache Affinity and Load Balancing for Distributed LLM Serving</a><span class="v">arXiv 2026</span></div><div class="d">明确提出缓存亲和与负载均衡的张力，通过双哈希机制统一建模。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2509.23384" target="_blank">NexusSched / PRISM: A Predictive and Synergistic Two-Layer Scheduling Framework for LLM Serving</a><span class="v">arXiv 2025</span></div><div class="d">指出 decision lag 问题，并提出预测延迟作为统一标尺的预测式编排。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2512.19179" target="_blank">CascadeInfer: Low-Latency and Load-Balanced LLM Serving via Length-Aware Scheduling</a><span class="v">arXiv 2025</span></div><div class="d">曾名 L4。指出长度异构会影响单机组 Batch，因而引入长度专门化分组与跨实例再平衡。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2508.03611" target="_blank">Block: Balancing Load in LLM Serving with Context, Knowledge and Predictive Scheduling</a><span class="v">arXiv 2025</span></div><div class="d">无状态预测式路由，显著降低 P99 尾部延迟。</div></div>
+      <div class="item"><div class="t"><a href="https://www.databricks.com/blog/reliable-llm-inference-scale" target="_blank">Databricks: Reliable LLM Inference at Scale</a><span class="v">Databricks Blog 2026 · Model Units, Dicer</span></div><div class="d">用 model units 表示请求工作量，并让 Dicer 基于 model-unit load 做路由与扩缩容，而不是只按请求数判断负载。</div></div>
+      <div class="item"><div class="t"><a href="https://kvcache-ai.github.io/Mooncake/design/conductor/conductor-architecture-design.html" target="_blank">Mooncake Conductor Architecture</a><span class="v">Mooncake Docs 2026 · KV Cache Indexer</span></div><div class="d">维护全局前缀缓存表，为路由器提供 cache-aware 的实例选择信息。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2408.13510" target="_blank">Intelligent Router for LLM Workloads</a><span class="v">arXiv 2024</span></div><div class="d">将分派问题建模为 MDP，利用强化学习自适应策略。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2510.13223" target="_blank">BanaServe: Unified KV Cache and Dynamic Module Migration</a><span class="v">arXiv 2025</span></div><div class="d">Prefill 与 Decode 池分离场景下的路由分流。</div></div>
+      <div class="item"><div class="t"><a href="https://docs.ray.io/en/latest/serve/index.html" target="_blank">Ray Serve: Prefix-aware routing</a><span class="v">Ray Docs 2025</span></div><div class="d">工业界采用的前缀缓存亲和路由策略实现。</div></div>
+      <div class="item"><div class="t"><a href="https://www.digitalocean.com/blog/load-balancing-and-scaling-llm-serving" target="_blank">DigitalOcean: Load Balancing and Scaling LLM Serving</a><span class="v">DigitalOcean 2026</span></div><div class="d">共享缓存层的探索以及对会话/前缀亲和的业界实践。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2503.07545" target="_blank">Queueing, Predictions, and LLMs: Challenges and Open Problems</a><span class="v">arXiv 2025</span></div><div class="d">预测带噪声/滞后下调度的理论锚点。</div></div>
+      <div class="item"><div class="t"><a href="https://ieeexplore.ieee.org/document/956041" target="_blank">The Power of Two Choices in Randomized Load Balancing</a><span class="v">IEEE TPDS 2001</span></div><div class="d">证明 P2C 算法对陈旧/滞后信息具有天然的鲁棒性。</div></div>
+    </div>
+
+    <h3>引擎排队 / 迁移 / PD 分离 / 理论框架</h3>
+    <div class="lit">
+      <div class="item"><div class="t"><a href="https://www.researchgate.net/publication/382806162" target="_blank">Splitwise: Efficient Generative LLM Inference Using Phase Splitting</a><span class="v">ISCA 2024</span></div><div class="d">阶段分离的代表作。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2401.09670" target="_blank">DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Serving</a><span class="v">OSDI 2024</span></div><div class="d">以 Goodput 为目标的 PD 分离与资源协同优化。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2305.05920" target="_blank">Fast Distributed Inference Serving for LLMs (FastServe)</a><span class="v">arXiv 2023</span></div><div class="d">MLFQ 抢占式调度。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2305.13144" target="_blank">S³: Increasing GPU Utilization during Generative Inference (Length Prediction)</a><span class="v">NeurIPS 2023</span></div><div class="d">输出长度预测驱动的批处理。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2406.03243" target="_blank">Llumnix: Dynamic Scheduling for Large Language Model Serving</a><span class="v">OSDI 2024</span></div><div class="d">利用 KV cache「只增不改」性质做多阶段实时迁移，握手协议保正确，virtual usage 统一多种调度诉求。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2408.15792" target="_blank">Efficient LLM Scheduling by Learning to Rank</a><span class="v">arXiv 2024</span></div><div class="d">不预测精确长度，只学请求间相对顺序，把 SJF/SRTF 近似用起来。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2504.07347" target="_blank">Throughput-Optimal Scheduling Algorithms for LLM Inference and AI Agents</a><span class="v">arXiv 2025</span></div><div class="d">证明 work-conserving 即吞吐最优，并指出该性质在多节点网络化系统中会失效。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2508.01002" target="_blank">Optimal Scheduling Algorithms for LLM Inference: Theory and Practice (RAD / SLAI)</a><span class="v">arXiv 2025</span></div><div class="d">路由+调度联合框架下的吞吐最优算法（optimal tiling、动态切换），SLAI 扩展到 SLO 约束。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2504.11320" target="_blank">Optimizing LLM Inference: Fluid-Guided Online Scheduling with Memory Constraints (WAIT / Nested WAIT)</a><span class="v">NeurIPS 2025</span></div><div class="d">用流体近似建立显存约束下的最优基准，阈值型批处理防止显存撑爆触发驱逐。</div></div>
+    </div>
+
+    <h3>编排层 / 成本层 · 容量 / 弹性 / 成本配置</h3>
+    <div class="lit">
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2404.14527" target="_blank">Mélange: Cost Efficient LLM Serving by Exploiting GPU Heterogeneity</a><span class="v">arXiv 2024</span></div><div class="d">异构 GPU 装箱式成本最优分配。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2311.15566" target="_blank">SpotServe: Serving Generative LLMs on Preemptible Instances</a><span class="v">ASPLOS 2024</span></div><div class="d">竞价实例上的容错服务。</div></div>
+      <div class="item"><div class="t"><a href="https://www.usenix.org/conference/osdi24/presentation/fu" target="_blank">ServerlessLLM: Low-Latency Serverless Inference for LLMs</a><span class="v">OSDI 2024</span></div><div class="d">冷启动与多层 checkpoint 加速。</div></div>
+    </div>
+
+    <h3>成本层 · 算力市场与去中心化供给</h3>
+    <div class="lit">
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2209.01188" target="_blank">Petals: Collaborative Inference and Fine-tuning of Large Models</a><span class="v">ACL 2023 (demo)</span></div><div class="d">BitTorrent 式去中心化推理。</div></div>
+      <div class="item"><div class="t"><a href="https://akash.network/blog/akashml-managed-ai-inference-on-the-decentralized-supercloud/" target="_blank">AkashML / Akash Network</a><span class="v">业界</span></div><div class="d">去中心化算力 supercloud 上的托管推理。</div></div>
+      <div class="item"><div class="t"><a href="https://vast.ai/" target="_blank">Vast.ai</a><span class="v">业界</span></div><div class="d">P2P GPU 出租市场。</div></div>
+      <div class="item"><div class="t"><a href="https://io.net/" target="_blank">io.net</a><span class="v">业界</span></div><div class="d">GPU 聚合网络。</div></div>
+    </div>
+
+    <h3>成本层 · 定价 / 公平 / 激励</h3>
+    <div class="lit">
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2401.00588" target="_blank">Fairness in Serving Large Language Models (VTC)</a><span class="v">OSDI 2024</span></div><div class="d">基于 token 成本的公平调度。</div></div>
+      <div class="item"><div class="t"><a href="https://www.tse-fr.eu/sites/default/files/TSE/documents/doc/wp/2025/wp_tse_1670.pdf" target="_blank">Menu Pricing of Large Language Models</a><span class="v">TSE WP 1670 / Cowles 2025</span></div><div class="d">菜单定价机制设计。</div></div>
+      <div class="item"><div class="t"><a href="https://arxiv.org/abs/2502.07736" target="_blank">The Economics of LLMs: Token Allocation, Fine-Tuning, and Optimal Pricing</a><span class="v">EC 2025 (ACM)</span></div><div class="d">两部定价、规模约束与现实定价策略。</div></div>
+    </div>
+
+    <p style="margin-top:40px;color:var(--faint);font-size:13px;font-family:var(--mono)">— 笔记结束· <a href="#top" style="color:var(--faint)">回到目录 ↑</a></p>
+
+  </article>
+
+  <!-- 右侧 sticky 目录 -->
+  <aside class="toc-rail">
+    <div class="tl">On this page</div>
+    <a href="#part1" class="part">1 · 单卡推理</a>
+    <a href="#s11" class="sub">1.1 GPU 三层结构</a>
+    <a href="#s12" class="sub">1.2 Prefill vs Decode</a>
+    <a href="#s13" class="sub">1.3 连续批处理</a>
+    <a href="#s14" class="sub">1.4 PagedAttention</a>
+    <a href="#s15" class="sub">1.5 Prefix Caching</a>
+    <a href="#part2" class="part">2 · 五层控制平面</a>
+    <a href="#s20" class="sub">2.0 总览（交互④）</a>
+    <a href="#s21" class="sub">2.1 从单卡到多实例</a>
+    <a href="#s22" class="sub">2.2 五种单位＝五层</a>
+    <a href="#s23" class="sub">2.3 总目标</a>
+    <a href="#s24" class="sub">2.4 没有全局求解器</a>
+    <a href="#part3" class="part">3 · 引擎层（token）</a>
+    <a href="#s31" class="sub">3.1 FCFS→SJF/SRTF</a>
+    <a href="#s32" class="sub">3.2 MLFQ / skip-join</a>
+    <a href="#s33" class="sub">3.3 学习排序</a>
+    <a href="#s34" class="sub">3.4 抢占：重算/换出</a>
+    <a href="#part4" class="part">4 · 缓存层（KV）</a>
+    <a href="#s41" class="sub">4.1 RadixAttention</a>
+    <a href="#s42" class="sub">4.2 淘汰与分布式缓存</a>
+    <a href="#part5" class="part">5 · 路由层（请求）</a>
+    <a href="#s51" class="sub">5.1 度量「忙不忙」</a>
+    <a href="#s52" class="sub">5.2 负载感知路由</a>
+    <a href="#s53" class="sub">5.3 前缀亲和：Preble</a>
+    <a href="#s54" class="sub">5.4 运行时迁移</a>
+    <a href="#s55" class="sub">5.5 理论边界</a>
+    <a href="#s56" class="sub">5.6 核心矛盾</a>
+    <a href="#part6" class="part">6 · 编排层（实例池）</a>
+    <a href="#s61" class="sub">6.1 PD 分离</a>
+    <a href="#s62" class="sub">6.2 容量配置</a>
+    <a href="#s63" class="sub">6.3 弹性与冷启动</a>
+    <a href="#part7" class="part">7 · 成本层（市场）</a>
+    <a href="#s71" class="sub">7.1 异构 GPU</a>
+    <a href="#s72" class="sub">7.2 Spot 与容错</a>
+    <a href="#s73" class="sub">7.3 算力市场</a>
+    <a href="#s74" class="sub">7.4 调节请求量</a>
+    <a href="#s75" class="sub">7.5 公平与博弈</a>
+    <a href="#refs" class="part">附录 · 文献</a>
+  </aside>
+  </div>
+
+</div>
+
+<script>
+/* ============================================================
+   ACT 1 · GPU 心跳（单卡数据流）
+   ============================================================ */
+const act1=(()=>{
+  const LAYERS=32, GB_PER_LAYER=16/32;
+  const DECODE_LOAD_MS=520, DECODE_COMPUTE_MS=120;
+  const PREFILL_STEPS=8, PREFILL_TOKENS_PER_STEP=64;
+  const PREFILL_TOTAL_TOKENS=PREFILL_STEPS*PREFILL_TOKENS_PER_STEP;
+  const PREFILL_COMPUTE_MS=440, PREFILL_WRITE_MS=220;
+  const AUTO_GAP=140;
+  const TL_DECODE_COMPUTE=4, TL_DECODE_LOAD=96;
+  const TL_PREFILL_COMPUTE=72, TL_PREFILL_KV=28;
+  const elMoved=document.getElementById('a1-moved'), elUtil=document.getElementById('a1-util'),
+        elIdle=document.getElementById('a1-idle'), elLayer=document.getElementById('a1-layer'),
+        elMovedLabel=document.getElementById('a1-moved-label'), elIdleLabel=document.getElementById('a1-idle-label'),
+        elLayerLabel=document.getElementById('a1-layer-label'),
+        elPhase=document.getElementById('a1-phase'), elSram=document.getElementById('a1-sramfill'),
+        elFwd=document.getElementById('a1-pk-fwd'), elBack=document.getElementById('a1-pk-back'),
+        elTl=document.getElementById('a1-tl'), elTlPct=document.getElementById('a1-tlpct'),
+        elTlHead=document.getElementById('a1-tlhead'), elTlNote=document.getElementById('a1-tlnote'),
+        elFfn=document.getElementById('a1-ffnlabel'),
+        nextBtn=document.getElementById('a1-next'), resetBtn=document.getElementById('a1-reset'),
+        autoBtn=document.getElementById('a1-auto'), stepEl=document.getElementById('a1-step'),
+        cmpBtn=document.getElementById('a1-cmp'),
+        hw=document.getElementById('a1-hw'),
+        poolTitle=document.getElementById('a1-pool-title'), poolCap=document.getElementById('a1-pool-cap'),
+        poolSub=document.getElementById('a1-pool-sub'),
+        leftTag=document.getElementById('a1-left-tag'), leftName=document.getElementById('a1-left-name'),
+        leftSpec=document.getElementById('a1-left-spec'),
+        midTag=document.getElementById('a1-mid-tag'), midName=document.getElementById('a1-mid-name'),
+        midSpec=document.getElementById('a1-mid-spec'),
+        rightTag=document.getElementById('a1-right-tag'), rightName=document.getElementById('a1-right-name'),
+        rightSpec=document.getElementById('a1-right-spec'),
+        busA=document.getElementById('a1-bus-a'), busB=document.getElementById('a1-bus-b'),
+        noteA=document.getElementById('a1-note-a'), noteB=document.getElementById('a1-note-b');
+  const tiles=[]; const wt=document.getElementById('a1-wtiles');
+  for(let i=0;i<18;i++){const d=document.createElement('div');d.className='wtile';wt.appendChild(d);tiles.push(d);}
+  const cores=[]; const ag=document.getElementById('a1-alu');
+  for(let i=0;i<32;i++){const d=document.createElement('div');d.className='core idle';ag.appendChild(d);cores.push(d);}
+  const promptTokens=[]; const pg=document.getElementById('a1-prompt');
+  for(let i=0;i<16;i++){const d=document.createElement('div');d.className='ptok';pg.appendChild(d);promptTokens.push(d);}
+  const kvBlocks=[]; const kg=document.getElementById('a1-kv');
+  for(let i=0;i<24;i++){const d=document.createElement('div');d.className='kvcell';kg.appendChild(d);kvBlocks.push(d);}
+
+  let mode='decode', curLayer=0, animating=false, autoOn=false;
+  const FFN=['Attn QKV','Attn Out','FFN W1','FFN W2'];
+  function setPhase(kind,txt){elPhase.className='phasebadge '+kind;elPhase.textContent=txt;}
+  function fireCores(on){cores.forEach(c=>{c.className='core '+(on?'fire':'idle');});}
+  function setPromptTokens(on,wave){
+    pg.classList.toggle('active',on);
+    promptTokens.forEach((t,i)=>{t.className='ptok'+(on?' on':'')+(wave?' wave':'');t.style.animationDelay=(i*22)+'ms';});
+  }
+  function setKvBlocks(count){kvBlocks.forEach((b,i)=>{b.className='kvcell'+(i<count?' on':'');});}
+  function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
+  function maxProgress(){return mode==='prefill'?PREFILL_STEPS:LAYERS;}
+  function updateStep(){
+    if(mode==='prefill'){const tok=curLayer*PREFILL_TOKENS_PER_STEP;stepEl.textContent='KV '+tok+' / '+PREFILL_TOTAL_TOKENS+' tok';}
+    else{stepEl.textContent='第 '+curLayer+' / '+LAYERS+' 层';}
+    nextBtn.disabled=(curLayer>=maxProgress());
+  }
+  function reset(){
+    autoOn=false; autoBtn.textContent=mode==='prefill'?'⏩ 自动建 KV':'⏩ 自动播完';
+    curLayer=0;
+    if(mode==='prefill'){elMoved.innerHTML='0<small>tok</small>';elLayer.innerHTML='0<small>MB</small>';}
+    else{elMoved.innerHTML='0<small>GB</small>';elLayer.innerHTML='0<small>/32</small>';}
+    elSram.style.width='0%'; fireCores(false); elTl.innerHTML='';
+    setPromptTokens(false,false); setKvBlocks(0);
+    elFwd.classList.remove('go'); elBack.classList.remove('go'); elFfn.textContent='';
+    tiles.forEach(t=>t.classList.remove('gone'));
+    setPhase('idle',mode==='prefill'?'待机 (Idle) · 点击「下一批 prompt」启动 KV 建立过程':'待机 (Idle) · 点击「下一层」进行逐层处理');
+    elTlPct.textContent=mode==='prefill'?'计算 — / 写 KV —':'搬运 — / 计算 —';
+    updateStep();
+  }
+  function appendTimeline(kind,width){const seg=document.createElement('div');seg.className='seg '+kind;seg.style.width=(width/LAYERS)+'%';elTl.appendChild(seg);}
+  async function runDecodeLayer(L){
+    setPhase('load','① 显存加载：自 HBM 读取权重至 SRAM (高延迟)');
+    elFfn.textContent='· '+FFN[(L-1)%4]+' 第 '+L+' 层';
+    setPromptTokens(false,false);
+    tiles.forEach((t,i)=>{ if(i < (L/LAYERS)*tiles.length) t.classList.add('gone'); });
+    elFwd.classList.remove('go'); void elFwd.offsetWidth; elFwd.classList.add('go');
+    elSram.style.width='100%';
+    elLayer.innerHTML=L+'<small>/32</small>';
+    elMoved.innerHTML=(L*GB_PER_LAYER).toFixed(1)+'<small>GB</small>';
+    appendTimeline('load',TL_DECODE_LOAD);
+    await sleep(DECODE_LOAD_MS);
+    setPhase('compute','② 阵列计算：算术逻辑单元密集处理 (低延迟)');
+    fireCores(true); elSram.style.width='15%';
+    elBack.classList.remove('go'); void elBack.offsetWidth; elBack.classList.add('go');
+    appendTimeline('compute',TL_DECODE_COMPUTE);
+    await sleep(DECODE_COMPUTE_MS);
+  }
+  async function runPrefillLayer(L){
+    const processed=L*PREFILL_TOKENS_PER_STEP;
+    const kvMB=Math.round(processed*0.5);
+    setPhase('compute','① 并行计算：批量处理 prompt tokens 的 K/V 特征');
+    elFfn.textContent='· Prompt tokens '+(processed-PREFILL_TOKENS_PER_STEP)+' → '+processed;
+    setPromptTokens(false,false);
+    tiles.forEach((t,i)=>{ if(i < (L/PREFILL_STEPS)*tiles.length) t.classList.add('gone'); });
+    elFwd.classList.remove('go'); void elFwd.offsetWidth; elFwd.classList.add('go');
+    elSram.style.width='100%';
+    elMoved.innerHTML=processed+'<small>tok</small>';
+    fireCores(true);
+    appendTimeline('compute',TL_PREFILL_COMPUTE);
+    await sleep(PREFILL_COMPUTE_MS);
+    setPhase('compute','② 缓存落盘：为各 token 进行 KV Cache 状态写入');
+    elLayer.innerHTML=kvMB+'<small>MB</small>';
+    setKvBlocks(Math.round((L/PREFILL_STEPS)*kvBlocks.length));
+    elSram.style.width='45%';
+    elBack.classList.remove('go'); void elBack.offsetWidth; elBack.classList.add('go');
+    appendTimeline('kv',TL_PREFILL_KV);
+    await sleep(PREFILL_WRITE_MS);
+  }
+  async function stepOne(){
+    if(animating||curLayer>=maxProgress())return;
+    animating=true; nextBtn.disabled=true;
+    const L=curLayer+1;
+    const runner=mode==='prefill'?runPrefillLayer:runDecodeLayer;
+    await runner(L);
+    fireCores(false);
+    elFwd.classList.remove('go'); elBack.classList.remove('go');
+    curLayer=L; updateStep();
+    if(curLayer>=maxProgress()){
+      setPhase('idle',mode==='prefill'?'✓ Prefill 完成 · KV Cache 已构建，可供 Decode 阶段复用':'✓ Token 处理完成 · 计算阵列进入 Idle 状态以待后续调度');
+      elFfn.textContent='';
+      elTlPct.textContent=mode==='prefill'?'计算 '+TL_PREFILL_COMPUTE+'% / 写 KV '+TL_PREFILL_KV+'%':'搬运 '+TL_DECODE_LOAD+'% / 计算 '+TL_DECODE_COMPUTE+'%';
+      autoOn=false; autoBtn.textContent=mode==='prefill'?'⏩ 自动建 KV':'⏩ 自动播完';
+    }else{
+      setPhase('load',mode==='prefill'?'批次 prompt 的 KV 写入完毕 · 处于等待调度状态':'本层网络计算完毕 · 点击「下一层」推进阶段');
+    }
+    animating=false;
+    if(autoOn && curLayer<maxProgress()){ await sleep(AUTO_GAP); stepOne(); }
+    else nextBtn.disabled=(curLayer>=maxProgress());
+  }
+  function toggleAuto(){
+    if(curLayer>=maxProgress()) reset();
+    autoOn=!autoOn;
+    autoBtn.textContent=autoOn?'⏸ 暂停':(mode==='prefill'?'⏩ 自动建 KV':'⏩ 自动播完');
+    if(autoOn && !animating) stepOne();
+  }
+  function applyMode(){
+    if(mode==='decode'){
+      hw.classList.remove('prefill');
+      elMovedLabel.textContent='本轮已搬运权重'; elIdleLabel.textContent='计算单元空闲'; elLayerLabel.textContent='正在过第几层';
+      elUtil.innerHTML='~4<small>%</small>'; elIdle.innerHTML='~96<small>%</small>';
+      cmpBtn.textContent='切到 Prefill 视角';
+      nextBtn.textContent='下一层 ▶'; autoBtn.textContent='⏩ 自动播完';
+      poolTitle.textContent='单 Token 生成的数据流：HBM → SRAM → 计算阵列';
+      poolCap.textContent='看数据如何从显存走到计算单元';
+      poolSub.innerHTML='自回归生成时，每步只推进少量新 token，却仍要反复读取模型权重和历史 KV。数据搬运通常比这一小步计算更慢，所以 Decode 阶段容易受显存带宽限制。';
+      leftTag.textContent='HBM · 显存'; leftName.textContent='高带宽显存'; leftSpec.innerHTML='16 GB 权重<br>带宽 ~2 TB/s（远 · 慢）';
+      midTag.textContent='SRAM · 寄存器'; midName.textContent='片上缓存'; midSpec.innerHTML='仅 ~数十 MB<br>贴着计算单元（极快 · 极小）';
+      rightTag.textContent='Tensor Core · ALU 阵列'; rightName.textContent='计算阵列'; rightSpec.innerHTML='~312 TFLOPS · 上万核<br>一条指令算一个矩阵块';
+      busA.textContent='搬运（慢）'; busB.textContent='喂给 ALU';
+      noteA.innerHTML='<span class="chip">为什么要经过 SRAM？计算单元通常只能高效处理已经放到<b>片上缓存/寄存器</b>附近的数据</span>';
+      noteB.innerHTML='<span class="chip">ALU：执行基础浮点乘加</span><span class="chip">Tensor Core：加速小块矩阵乘加</span><span class="chip">FFN：把隐藏向量映射到更高维再映回原维度</span><span class="chip">容量限制：多 GB 权重需要<b>分块流式加载</b></span>';
+      document.getElementById('a1-title').textContent='Decode 阶段：自回归生成的访存瓶颈';
+      document.getElementById('a1-text').textContent='在 Decode 阶段，系统每步只推进少量新 token，但仍要逐层读取模型权重，并访问历史 KV。瓶颈往往不是这一步计算本身，而是把数据搬到计算单元附近。点击「下一层」可以观察这个过程。';
+      document.getElementById('a1-tech').textContent='核心优化思路：一次模型执行的固定成本很高，如果把多个请求的 token 放在同一批里算，就能提高算术强度并分摊访存开销。';
+      elTlHead.textContent='一个 token 的时间都花在哪（按层累积）';
+      elTlNote.innerHTML='耗时主要集中于权重加载（橙色部分），实际计算（绿色部分）占比极小，直观展现了 Decode 阶段的访存带宽瓶颈。';
+    }else{
+      hw.classList.add('prefill');
+      elMovedLabel.textContent='Prompt 已处理'; elIdleLabel.textContent='调度空闲'; elLayerLabel.textContent='KV Cache 已写入';
+      elUtil.innerHTML='~90<small>%</small>'; elIdle.innerHTML='~10<small>%</small>';
+      cmpBtn.textContent='切回 Decode 视角';
+      nextBtn.textContent='下一批 prompt ▶'; autoBtn.textContent='⏩ 自动建 KV';
+      poolTitle.textContent='Prefill 流程：输入序列的并行处理与 KV 构建';
+      poolCap.textContent='一次处理整段 prompt';
+      poolSub.innerHTML='Prefill 阶段把整段输入作为批量序列送进模型，在每层内计算 token 的 K/V 并写入 KV Cache。它通常更吃算力，也直接影响首字延迟（TTFT）。';
+      leftTag.textContent='Prompt · 显存输入'; leftName.textContent='Prompt tokens'; leftSpec.innerHTML=PREFILL_TOTAL_TOKENS+' token 上下文<br>已在显存 / 输入缓冲';
+      midTag.textContent='Tensor Core · 批量计算'; midName.textContent='并行算 K / V'; midSpec.innerHTML='整段 prompt 一起过矩阵乘<br>算力被大批量 token 吃满';
+      rightTag.textContent='KV Cache'; rightName.textContent='KV Cache blocks'; rightSpec.innerHTML='示例：每 token 约 512 KB<br>实际取决于模型结构与精度';
+      busA.textContent='prompt 批输入'; busB.textContent='写入 KV';
+      noteA.innerHTML='<span class="chip">Prefill 阶段：整段 prompt 可以并行处理，不需要像 Decode 那样逐 token 循环</span>';
+      noteB.innerHTML='<span class="chip">每个输入 token 会留下对应的 K/V</span><span class="chip">这些 KV 会在 Decode 阶段被反复读取</span>';
+      document.getElementById('a1-title').textContent='Prefill 阶段：整段输入一起计算';
+      document.getElementById('a1-text').textContent='输入序列在这个阶段被批量处理，每个 token 的 K/V 会写入 KV Cache。后续 Decode 直接读这些历史 K/V，不必反复重算整段 prompt。';
+      document.getElementById('a1-tech').textContent='阶段差异：Prefill 通常更偏计算密集，直接影响 TTFT；Decode 通常更偏带宽密集，主导 TPOT。具体瓶颈会随 batch、上下文长度和硬件变化。';
+      elTlHead.textContent='Prefill 进度：prompt token → KV Cache';
+      elTlNote.innerHTML='绿色表示对输入序列做并行矩阵运算，蓝色表示把 K/V 写入 KV Cache。后续 Decode 会反复读取这些缓存。';
+    }
+  }
+  cmpBtn.onclick=()=>{if(animating)return;mode=mode==='decode'?'prefill':'decode';applyMode();reset();};
+  nextBtn.onclick=stepOne;
+  resetBtn.onclick=reset;
+  autoBtn.onclick=toggleAuto;
+  applyMode();
+  reset();
+  return {reset};
+})();
+
+/* ============================================================
+   ACT 2 · 批处理与并发调度（进入视口时自动运行）
+   ============================================================ */
+const act2=(()=>{
+  const N=8;
+  const LENS=[3,5,8,4,11,6,9,5];
+  let staticReqs=[], contReqs=[], queueId=9, staticTok=0, contTok=0, timer=null, tick=0;
+  const elStatic=document.getElementById('a2-static'), elCont=document.getElementById('a2-cont');
+  const COLORS=['var(--r1)','var(--r2)','var(--r3)','var(--r4)','var(--r1d)','var(--r3d)','var(--r4d)','var(--r2d)'];
+  const sCells=[],cCells=[];
+  for(let i=0;i<N;i++){const d=document.createElement('div');d.className='slot2';elStatic.appendChild(d);sCells.push(d);}
+  for(let i=0;i<N;i++){const d=document.createElement('div');d.className='slot2';elCont.appendChild(d);cCells.push(d);}
+  function newBatch(){return LENS.map((l,i)=>({id:i+1,rem:l,col:COLORS[i%COLORS.length]}));}
+  function init(){staticReqs=newBatch(); contReqs=newBatch(); queueId=9; staticTok=0; contTok=0; tick=0; paint();}
+  function paint(){
+    let sActive=0,cActive=0;
+    sCells.forEach((c,i)=>{const r=staticReqs[i];
+      if(r.rem>0){c.className='slot2 active';c.style.background=r.col;c.textContent='R'+r.id;sActive++;}
+      else{c.className='slot2 done';c.style.background='';c.textContent='done';}});
+    cCells.forEach((c,i)=>{const r=contReqs[i];c.className='slot2 active';c.style.background=r.col;c.textContent='R'+r.id;cActive++;});
+    document.getElementById('a2-static-tok').textContent=staticTok;
+    document.getElementById('a2-cont-tok').textContent=contTok;
+    const su=Math.round(sActive/N*100), cu=Math.round(cActive/N*100);
+    document.getElementById('a2-static-u').textContent=su+'%';
+    document.getElementById('a2-cont-u').textContent=cu+'%';
+    document.getElementById('a2-static-ubar').style.width=su+'%';
+    document.getElementById('a2-cont-ubar').style.width=cu+'%';
+  }
+  function step(){
+    let anyActive=false;
+    staticReqs.forEach(r=>{ if(r.rem>0){r.rem--;staticTok++;if(r.rem>0)anyActive=true;} });
+    if(!anyActive){ staticReqs=newBatch(); }
+    contReqs.forEach((r,i)=>{ r.rem--; contTok++; if(r.rem<=0){ contReqs[i]={id:queueId++,rem:LENS[(queueId)%LENS.length]||5,col:COLORS[queueId%COLORS.length]};} });
+    paint(); tick++;
+  }
+  let runningFlag=false;
+  function ensureRunning(){ if(runningFlag)return; runningFlag=true; init(); timer=setInterval(step,650); }
+  function stop(){ runningFlag=false; if(timer){clearInterval(timer);timer=null;} }
+  init();
+  // 进入视口才跑，省资源
+  const obs=new IntersectionObserver((es)=>{es.forEach(e=>{e.isIntersecting?ensureRunning():stop();});},{threshold:0.15});
+  obs.observe(document.getElementById('act2'));
+  return {ensureRunning,stop};
+})();
+
+/* ============================================================
+   ACT 3 · 显存状态管理（PagedAttention）
+   ============================================================ */
+const REQS = {
+  R1:{label:'R1',color:'r1',prompt:'请用一句话解释什么是机器学习',gen:34,plen:12},
+  R2:{label:'R2',color:'r2',prompt:'把 "good morning" 翻译成法语',gen:6,plen:9},
+  R3:{label:'R3',color:'r3',prompt:'写一首关于春天的四行小诗',gen:52,plen:11},
+  R4:{label:'R4',color:'r4',prompt:'总结一下相对论的核心思想',gen:40,plen:11},
+};
+const CSSV = {r1:['var(--r1)','var(--r1b)','var(--r1d)','rgba(31,158,119,.25)'],
+  r2:['var(--r2)','var(--r2b)','var(--r2d)','rgba(185,125,28,.25)'],
+  r3:['var(--r3)','var(--r3b)','var(--r3d)','rgba(207,90,51,.25)'],
+  r4:['var(--r4)','var(--r4b)','var(--r4d)','rgba(63,127,201,.25)']};
+const STEPS = [
+  { title:'KV Cache 会随 token 增长', num:'0',
+    text:'KV Cache 占用量大致随已处理上下文长度线性增长：prompt token 和生成 token 都会占 KV。请求越长，显存占用越高，这也是长上下文推理容易吃满显存的原因（可切换到「A100-80G 示例」视图看量级）。',
+    tech:'粗略模型：单 token KV 容量 ≈ 2 (K, V) × 层数 × KV head 数 × head 维度 × 数据精度。这里设定每个物理块容纳 16 个 token。',
+    blocks:{}, reqStates:{R1:'排队',R2:'排队',R3:'排队',R4:'—'} },
+  { title:'初始请求：Prefill 写入 KV', num:'1',
+    text:'R1 的 prompt 有 12 个 token。Prefill 一次处理这段输入，并为它分配 1 个物理块写入 KV Cache。这个块有 16 个槽位，因此会剩下 4 个暂时没用上的槽位，也就是内部碎片。',
+    tech:'Prefill 通常更吃算力，直接影响首字延迟（TTFT）。',
+    blocks:{0:['R1',12]}, fresh:[0], reqStates:{R1:'Prefill',R2:'排队',R3:'排队',R4:'—'} },
+  { title:'Decode：新 token 继续占显存', num:'2',
+    text:'Decode 每一步生成一个新 token，并把这个 token 的 K/V 追加到 KV Cache。随着已处理上下文变长，请求占用的物理块也会增加。',
+    tech:'Decode 通常更受显存带宽影响，决定每个输出 token 的间隔时间（TPOT）；长上下文时，读历史 KV 本身也会成为重要开销。',
+    blocks:{0:['R1',16],1:['R1',16],2:['R1',14]}, fresh:[2], reqStates:{R1:'解码中 46 tok',R2:'排队',R3:'排队',R4:'—'} },
+  { title:'并发请求：逻辑连续，物理可分散', num:'3',
+    text:'新请求进入后，系统把它们放进同一个计算批次。R1 继续变长时，新分配的物理块不一定紧挨着旧块（这里被分到 16 号块）。块表负责记录「逻辑上的下一块」实际放在哪，这就是 PagedAttention 的核心。',
+    tech:'PagedAttention 把逻辑连续序列和物理连续显存分开，让请求按需拿块，减少大段连续预留造成的浪费。',
+    blocks:{0:['R1',16],1:['R1',16],2:['R1',16],16:['R1',8],3:['R2',15],4:['R3',16],5:['R3',16],6:['R3',16],7:['R3',15]},
+    fresh:[16,3,4,5,6,7], blocktable:true, reqStates:{R1:'解码中 56 tok',R2:'解码中 15 tok',R3:'解码中 63 tok',R4:'排队'} },
+  { title:'对比：静态预留会浪费空间', num:'4',
+    text:'如果按最大序列长度提前预留显存，短请求会留下大量空位。分页分配只在请求需要时拿新块，浪费主要来自最后一个没填满的块。',
+    tech:'碎片控制：静态分配容易产生大块未使用空间；分页分配把每个请求的内部碎片限制在尾块附近。',
+    blocks:{0:['R1',16],1:['R1',16],2:['R1',16],16:['R1',8],3:['R2',15],4:['R3',16],5:['R3',16],6:['R3',16],7:['R3',15]},
+    blocktable:true, compare:{bad:3,good:90,note:'针对这个示例负载：静态分配会预留许多暂时用不到的空间，而分页机制按需拿块。',mini:'frag'},
+    reqStates:{R1:'解码中',R2:'解码中',R3:'解码中',R4:'排队'} },
+  { title:'请求结束：立即回收块', num:'5',
+    text:'R2 生成结束后退出当前批次，它占用的物理块可以立刻回收。它不需要等 R1、R3 这类更长请求都结束。',
+    tech:'对比静态批处理：短请求完成后还要等最长请求，会造成空位和等待。',
+    blocks:{0:['R1',16],1:['R1',16],2:['R1',16],16:['R1',12],4:['R3',16],5:['R3',16],6:['R3',16],7:['R3',16],8:['R3',8]},
+    freeing:[3], reqStates:{R1:'解码中',R2:'已完成 ✓',R3:'解码中 71 tok',R4:'排队'} },
+  { title:'新请求补位：空块继续使用', num:'6',
+    text:'R2 释放出来的块可以很快分给排队的 R4。连续批处理和分页显存配合起来，能让请求完成、回收、补位发生得更细。',
+    tech:'细粒度管理：调度边界缩小到每次 token 生成步，请求可以更灵活地进出批次。',
+    blocks:{0:['R1',16],1:['R1',16],2:['R1',16],16:['R1',16],17:['R1',4],4:['R3',16],5:['R3',16],6:['R3',16],7:['R3',16],8:['R3',16],9:['R3',12],3:['R4',16],10:['R4',16],11:['R4',8]},
+    fresh:[3,10,11], reqStates:{R1:'解码中 68 tok',R2:'已完成 ✓',R3:'解码中 92 tok',R4:'解码中 40 tok'} },
+  { title:'合起来看：时间和空间都少浪费', num:'7',
+    text:'PagedAttention 解决的是 KV 显存空间怎么按需分配；Continuous Batching 解决的是请求完成后如何及时补位。两者配合后，GPU 更少等空位，显存也更少被提前占住。',
+    tech:'协同关系：分页显存让动态批处理更容易实现，二者共同构成现代 LLM 推理引擎的重要基础；但实际策略还要受 token budget、SLO 和抢占策略约束。',
+    blocks:{0:['R1',16],1:['R1',16],2:['R1',16],16:['R1',16],17:['R1',4],4:['R3',16],5:['R3',16],6:['R3',16],7:['R3',16],8:['R3',16],9:['R3',12],3:['R4',16],10:['R4',16],11:['R4',8]},
+    compare:{bad:35,good:92,note:'在这个示例中，静态预留留下较多空位；引入 PagedAttention 等动态策略后，有效利用率明显提高。',mini:'util'},
+    reqStates:{R1:'解码中',R2:'已完成 ✓',R3:'解码中',R4:'解码中'} },
+];
+let cur = 0;
+let act3Visible = false;
+const grid = document.getElementById('grid');
+const cells = [];
+for(let i=0;i<48;i++){
+  const b=document.createElement('div');b.className='block';
+  const tag=document.createElement('div');tag.className='tag';b.appendChild(tag);
+  for(let s=0;s<16;s++){const sl=document.createElement('div');sl.className='slot';b.appendChild(sl);}
+  grid.appendChild(b);cells.push(b);
+}
+const miniBad=document.getElementById('mini-bad'), miniGood=document.getElementById('mini-good');
+const miniBadCells=[],miniGoodCells=[];
+for(let i=0;i<48;i++){const a=document.createElement('div');a.className='mcell';miniBad.appendChild(a);miniBadCells.push(a);
+  const b=document.createElement('div');b.className='mcell';miniGood.appendChild(b);miniGoodCells.push(b);}
+const REAL_BLOCKS=8192, PER_CELL=4, REAL_CELLS=REAL_BLOCKS/PER_CELL;
+const realgrid=document.getElementById('realgrid'); const rCells=[];
+for(let i=0;i<REAL_CELLS;i++){const d=document.createElement('div');d.className='rcell';realgrid.appendChild(d);rCells.push(d);}
+let poolView='demo', realPreset='current', lastUsedBlocks=0;
+function renderReal(){
+  let n, cls='used', cap;
+  if(realPreset==='current'){
+    n=lastUsedBlocks; cls='used';
+    const pct=(n/REAL_BLOCKS*100);
+    cap='当前示例负载占用 <b>'+n+'</b> 块（约 '+(n*8)+' MB），占示例 KV 池 <b>'+pct.toFixed(2)+'%</b>。剩余空间越多，系统越容易接收新的并发请求。';
+  }else if(realPreset==='8k'){n=512; cls='used';
+    cap='按当前示意参数，单路 <b>8k</b> 序列请求需 <b>512</b> 块（4 GB），约占可用空间的 6%。';
+  }else if(realPreset==='32k'){n=2048; cls='used';
+    cap='按当前示意参数，单路 <b>32k</b> 序列请求需 <b>2048</b> 块（16 GB），占总量 25%。一条长上下文请求可能占掉许多短请求的空间。';
+  }else{n=REAL_BLOCKS; cls='hog';
+    cap='按当前示意参数，单路 <b>128k</b> 序列将消耗 <b>8192</b> 块（64 GB），几乎占满这里假设的 A100-80G KV Cache 池。长上下文会明显放大显存压力。';
+  }
+  const litCells = n>0 ? Math.max(1,Math.round(n/PER_CELL)) : 0;
+  rCells.forEach((c,i)=>{ c.className='rcell'+(i<litCells?(' '+cls):''); });
+  document.getElementById('realcap').innerHTML=cap;
+}
+document.querySelectorAll('#poolview .vbtn').forEach(b=>b.onclick=()=>{
+  poolView=b.dataset.view;
+  document.querySelectorAll('#poolview .vbtn').forEach(x=>x.classList.toggle('active',x===b));
+  const demo=(poolView==='demo');
+  document.getElementById('grid').style.display=demo?'':'none';
+  document.getElementById('demo-legend').style.display=demo?'':'none';
+  document.getElementById('realwrap').style.display=demo?'none':'';
+  document.getElementById('pool-sub').innerHTML=demo
+    ? '方格代表物理块（Block，示例中每块含16个token槽）。亮部表示已分配并写入的 KV 数据，暗部表示已分配但尚未使用的空间（内部碎片）。'
+    : '示意配置：A100-80G 环境下假设扣除 16 GB 权重空间，剩余约 64 GB KV 空间可划分为 8192 个物理块。真实块数会随模型大小、精度、并行方式和系统预留而变化。';
+  if(!demo) renderReal();
+});
+document.querySelectorAll('.realpresets .pbtn').forEach(b=>b.onclick=()=>{
+  realPreset=b.dataset.pre;
+  document.querySelectorAll('.realpresets .pbtn').forEach(x=>x.classList.toggle('active',x===b));
+  renderReal();
+});
+function render(animate){
+  const st=STEPS[cur];
+  let usedBlocks=0, wasteSlots=0;
+  const owners=new Set();
+  for(let i=0;i<48;i++){
+    const b=cells[i]; const tag=b.querySelector('.tag'); const slots=b.querySelectorAll('.slot');
+    b.className='block';
+    const data=st.blocks[i];
+    if(data){
+      const [rid,fill]=data; const c=CSSV[REQS[rid].color];
+      b.classList.add('owned');
+      b.style.setProperty('--bk',c[1]); b.style.setProperty('--bd',c[0]);
+      tag.textContent=rid; tag.style.color=c[0];
+      slots.forEach((sl,si)=>{sl.className='slot '+(si<fill?'on':'off');});
+      usedBlocks++; owners.add(rid); wasteSlots+=(16-fill);
+    } else { tag.textContent=''; slots.forEach(sl=>sl.className='slot'); b.style.removeProperty('--bk'); }
+    if(animate && st.fresh && st.fresh.includes(i)){
+      b.style.setProperty('--frsh',CSSV[REQS[st.blocks[i][0]].color][3]);
+      b.classList.add('fresh'); setTimeout(()=>b.classList.remove('fresh'),650);
+    }
+    if(animate && st.freeing && st.freeing.includes(i)){
+      b.classList.add('freeing'); setTimeout(()=>b.classList.remove('freeing'),650);
+    }
+  }
+  const usedMB=usedBlocks*8;
+  lastUsedBlocks=usedBlocks;
+  if(poolView==='real'&&realPreset==='current')renderReal();
+  const util=Math.round(usedBlocks/48*100);
+  const wasteMB=(wasteSlots*0.5).toFixed(1);
+  animateNum('s-mem',usedMB,'MB');
+  animateNum('s-util',util,'%');
+  document.getElementById('s-req').textContent=owners.size;
+  animateNum('s-waste',parseFloat(wasteMB),'MB',true);
+  const rq=document.getElementById('reqs'); rq.innerHTML='';
+  ['R1','R2','R3','R4'].forEach(rid=>{
+    const r=REQS[rid]; const stt=st.reqStates[rid]||'—'; const c=CSSV[r.color];
+    const idle = (stt==='—'||stt==='排队');
+    const el=document.createElement('div');
+    el.className='req'+(idle?' idle':'');
+    el.innerHTML=`<div class="top"><span class="badge" style="background:${c[0]}">${rid}</span>
+      <span class="state">${stt}</span></div>
+      <div class="prompt">${r.prompt}</div>
+      <div class="meta">prompt ${r.plen} tok · 预计生成 ${r.gen} tok</div>`;
+    rq.appendChild(el);
+  });
+  const bt=document.getElementById('bt');
+  if(st.blocktable){
+    bt.classList.add('show');
+    const phys=[]; for(let i=0;i<48;i++){if(st.blocks[i]&&st.blocks[i][0]==='R1')phys.push(i);}
+    const rows=document.getElementById('bt-rows'); rows.innerHTML='';
+    phys.forEach((p,li)=>{
+      const row=document.createElement('div');row.className='btrow';
+      row.innerHTML=`<span class="lg">逻辑 ${li}</span><span class="ar">→</span><span class="ph">物理块 ${p}</span>`;
+      rows.appendChild(row);
+    });
+  } else bt.classList.remove('show');
+  const cmp=document.getElementById('compare');
+  if(st.compare){
+    cmp.classList.add('show');
+    setTimeout(()=>{
+      document.getElementById('bar-bad').style.width=st.compare.bad+'%';
+      document.getElementById('bar-good').style.width=st.compare.good+'%';
+      document.getElementById('bar-bad-v').textContent=st.compare.bad+'%';
+      document.getElementById('bar-good-v').textContent=st.compare.good+'%';
+    },animate?150:0);
+    document.getElementById('compare-note').textContent=st.compare.note;
+    renderMini(st.compare.mini);
+  } else cmp.classList.remove('show');
+  document.getElementById('n-num').textContent=st.num;
+  document.getElementById('n-title').textContent=st.title;
+  document.getElementById('n-text').textContent=st.text;
+  document.getElementById('n-tech').textContent=st.tech;
+  document.getElementById('prev').disabled=(cur===0);
+  document.getElementById('next').disabled=(cur===STEPS.length-1);
+  document.getElementById('count').textContent=`${cur+1} / ${STEPS.length}`;
+  document.querySelectorAll('.dots .d').forEach((d,i)=>d.classList.toggle('active',i===cur));
+}
+function renderMini(kind){
+  miniBadCells.forEach((c,i)=>{c.className='mcell';});
+  miniGoodCells.forEach((c,i)=>{c.className='mcell';});
+  const reserve=[[0,16,3],[16,16,5],[32,16,4]];
+  reserve.forEach(([s,len,used])=>{
+    for(let k=0;k<len;k++){const idx=s+k;if(idx<48){miniBadCells[idx].className='mcell '+(k<used?'used':'reserved');}}
+  });
+  document.getElementById('mini-bad-note').textContent='静态预留48块，实际只用到12块。橙色区域表示因预分配造成的显存闲置。';
+  const usedIdx=[0,1,2,5,6,7,8,9,12,13,14,16];
+  usedIdx.forEach(i=>miniGoodCells[i].className='mcell used');
+  document.getElementById('mini-good-note').textContent='动态分配12块，浪费主要集中在每个请求最后一个未填满的块。';
+}
+function animateNum(id,target,unit,decimal){
+  const el=document.getElementById(id);
+  const cur=parseFloat(el.dataset.v||'0');
+  const start=performance.now(); const dur=500;
+  function tick(t){
+    const p=Math.min(1,(t-start)/dur); const e=1-Math.pow(1-p,3);
+    const val=cur+(target-cur)*e;
+    const disp=decimal?val.toFixed(1):Math.round(val);
+    el.innerHTML=disp+(unit?`<small>${unit}</small>`:'');
+    if(p<1)requestAnimationFrame(tick); else el.dataset.v=target;
+  }
+  requestAnimationFrame(tick);
+}
+const dotsEl=document.getElementById('dots');
+STEPS.forEach((_,i)=>{const d=document.createElement('div');d.className='d';d.onclick=()=>{cur=i;render(true);};dotsEl.appendChild(d);});
+document.getElementById('next').onclick=()=>{if(cur<STEPS.length-1){cur++;render(true);}};
+document.getElementById('prev').onclick=()=>{if(cur>0){cur--;render(true);}};
+// 方向键仅在第三个组件进入视口时接管
+new IntersectionObserver((es)=>{es.forEach(e=>act3Visible=e.isIntersecting);},{threshold:0.3}).observe(document.getElementById('act3'));
+document.addEventListener('keydown',e=>{
+  if(!act3Visible)return;
+  if(e.key==='ArrowRight'&&cur<STEPS.length-1){cur++;render(true);}
+  if(e.key==='ArrowLeft'&&cur>0){cur--;render(true);}
+});
+render(false);
+</script>
+</body>
+</html>
